@@ -1,7 +1,9 @@
 <script lang="ts">
 	import { SvelteSet } from 'svelte/reactivity';
+	import { fly } from 'svelte/transition';
 	import { goto } from '$app/navigation';
 	import { page } from '$app/state';
+	import BulkEditor, { type BulkChanges } from '#lib/components/BulkEditor.svelte';
 	import FilterBar from '#lib/components/FilterBar.svelte';
 	import Lightbox from '#lib/components/Lightbox.svelte';
 	import Masonry from '#lib/components/Masonry.svelte';
@@ -135,7 +137,51 @@
 		return [...map.values()];
 	});
 
+	// ---- selecting photos for bulk editing (signed in only) ----
+	let selecting = $state(false);
+	const selected = new SvelteSet<string>();
+	let bulkEditing = $state(false);
+	let selectedPhotos = $derived(photos.filter((p) => selected.has(p.id)));
+	let allVisibleSelected = $derived(visible.length > 0 && visible.every((p) => selected.has(p.id)));
+
+	function toggleSelecting() {
+		selecting = !selecting;
+		selected.clear();
+	}
+
+	function selectAllVisible() {
+		if (allVisibleSelected) for (const p of visible) selected.delete(p.id);
+		else for (const p of visible) selected.add(p.id);
+	}
+
+	async function applyBulk(changes: BulkChanges) {
+		const res = await fetch('/api/photos/bulk', {
+			method: 'POST',
+			headers: { 'content-type': 'application/json' },
+			body: JSON.stringify({ ids: [...selected], ...changes })
+		});
+		if (!res.ok) throw new Error(await errorMessage(res));
+		const { tags } = (await res.json()) as { tags: Record<string, Tag[]> };
+		photos = photos.map((p) =>
+			p.id in tags
+				? {
+						...p,
+						tags: tags[p.id],
+						private: changes.private ?? p.private
+					}
+				: p
+		);
+		bulkEditing = false;
+		selecting = false;
+		selected.clear();
+	}
+
 	function open(photo: Photo) {
+		if (selecting) {
+			if (selected.has(photo.id)) selected.delete(photo.id);
+			else selected.add(photo.id);
+			return;
+		}
 		goto(page.url.href, { state: { photo: photo.id }, shallow: true });
 	}
 
@@ -209,6 +255,9 @@
 	oncolor={pickColor}
 	onclear={clear}
 	onsort={setSort}
+	authed={data.authed}
+	{selecting}
+	onselect={toggleSelecting}
 />
 
 <section class="grid">
@@ -218,9 +267,37 @@
 			{#if data.authed}<a class="button primary" href="/upload">Upload photos</a>{/if}
 		</div>
 	{:else}
-		<Masonry photos={visible} onopen={open} />
+		<Masonry photos={visible} onopen={open} {selecting} {selected} />
 	{/if}
 </section>
+
+{#if selecting}
+	<div class="selection" transition:fly={{ y: 40, duration: 200 }}>
+		<span class="selected-count">{selected.size} selected</span>
+		<button class="link" onclick={selectAllVisible}>
+			{allVisibleSelected ? 'Deselect all' : `Select all ${visible.length}`}
+		</button>
+		{#if selected.size}<button class="link" onclick={() => selected.clear()}>Clear</button>{/if}
+		<span class="spacer"></span>
+		<button class="link" onclick={toggleSelecting}>Cancel</button>
+		<button
+			class="button primary"
+			disabled={selected.size === 0}
+			onclick={() => (bulkEditing = true)}
+		>
+			Edit {selected.size || ''}
+		</button>
+	</div>
+{/if}
+
+{#if bulkEditing}
+	<BulkEditor
+		photos={selectedPhotos}
+		{suggestions}
+		onsave={applyBulk}
+		onclose={() => (bulkEditing = false)}
+	/>
+{/if}
 
 {#if openPhoto}
 	{@const photo = openPhoto}
@@ -251,5 +328,29 @@
 	}
 	.empty .button {
 		text-decoration: none;
+	}
+	.selection {
+		position: fixed;
+		left: 0;
+		right: 0;
+		bottom: 0;
+		z-index: 20;
+		display: flex;
+		align-items: center;
+		gap: 1.25rem;
+		padding: 0.75rem var(--pad);
+		background: var(--bg);
+		border-top: 1px solid var(--line);
+	}
+	.selected-count {
+		font-size: 0.875rem;
+		font-variant-numeric: tabular-nums;
+	}
+	.spacer {
+		flex: 1;
+	}
+	/* room for the selection bar */
+	.grid:has(+ .selection) {
+		padding-bottom: 5rem;
 	}
 </style>

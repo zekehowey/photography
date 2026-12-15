@@ -19,7 +19,8 @@ The app creates its own tables on the first request (see
 ## How it works
 
 - **Tags** are free text, but each one belongs to a category: Subject, Film,
-  Camera, Lens, Medium and Photographer. Categories keep the filter panel tidy.
+  Camera, Lens, Medium, Photographer, and Tags for anything that doesn't fit
+  the others. Categories keep the filter panel tidy.
   While typing, a dropdown suggests existing tags (Enter picks the highlighted
   one), so "Landscape" and "landscape" don't end up as two tags. Tags are
   title-cased ("golden hour" → "Golden Hour") without lowering capitals you
@@ -40,6 +41,9 @@ The app creates its own tables on the first request (see
   for the viewer and a 1000px version for the grid, as WebP (or JPEG on older
   Safari). The original file is not stored. Each photo can be cropped first;
   **Auto-trim border** finds a plain frame or film rebate and removes it.
+- **Bulk editing**: signed in, choose **Select** in the filter bar, click
+  photos (or **Select all** after filtering), then **Edit** to add tags to all
+  of them, remove tags from all of them, or make them public or private.
 - **Editing**: signed in, open a photo and choose **Edit** to change its tags,
   crop it, make it private or public, or delete it. Cropping an existing photo
   works from its stored 2560px version.

@@ -2,7 +2,18 @@
 	import { fade } from 'svelte/transition';
 	import { imageUrl, type Photo } from '#lib/tags.ts';
 
-	let { photos, onopen }: { photos: Photo[]; onopen: (photo: Photo) => void } = $props();
+	let {
+		photos,
+		onopen,
+		selecting = false,
+		selected
+	}: {
+		photos: Photo[];
+		/** called on click: opens the photo, or toggles it while selecting */
+		onopen: (photo: Photo) => void;
+		selecting?: boolean;
+		selected?: Set<string>;
+	} = $props();
 
 	const GAP = 6;
 	let width = $state(0);
@@ -36,8 +47,12 @@
 <div class="masonry" class:animate bind:clientWidth={width} style:height="{layout.height}px">
 	{#if width > 0}
 		{#each layout.tiles as { photo, x, y, w, h } (photo.id)}
+			{@const isSelected = selected?.has(photo.id) ?? false}
 			<button
 				class="tile"
+				class:selecting
+				class:selected={isSelected}
+				aria-pressed={selecting ? isSelected : undefined}
 				style:transform="translate3d({x}px, {y}px, 0)"
 				style:width="{w}px"
 				style:height="{h}px"
@@ -45,7 +60,7 @@
 				onclick={() => onopen(photo)}
 				in:fade={{ duration: 300, delay: animate ? 200 : 0 }}
 				out:fade={{ duration: 200 }}
-				aria-label="Open photo{photo.tags.length
+				aria-label="{selecting ? 'Select' : 'Open'} photo{photo.tags.length
 					? `: ${photo.tags.map((t) => t.name).join(', ')}`
 					: ''}"
 			>
@@ -60,6 +75,9 @@
 						e.currentTarget.classList.add('loaded');
 					}}
 				/>
+				{#if selecting}
+					<span class="check" aria-hidden="true">{isSelected ? '✓' : ''}</span>
+				{/if}
 			</button>
 		{/each}
 	{/if}
@@ -109,5 +127,37 @@
 	.tile:focus-visible {
 		outline: 2px solid var(--fg);
 		outline-offset: 2px;
+	}
+	.tile.selecting {
+		cursor: pointer;
+	}
+	.tile.selected img {
+		filter: brightness(0.7);
+	}
+	.tile.selected::after {
+		content: '';
+		position: absolute;
+		inset: 0;
+		box-shadow: inset 0 0 0 3px var(--fg);
+	}
+	.check {
+		position: absolute;
+		top: 0.5rem;
+		left: 0.5rem;
+		z-index: 1;
+		display: grid;
+		place-items: center;
+		width: 1.375rem;
+		height: 1.375rem;
+		font-size: 0.8125rem;
+		line-height: 1;
+		color: var(--bg);
+		background: rgb(0 0 0 / 0.25);
+		border: 1.5px solid #fff;
+		transition: background 150ms;
+	}
+	.selected .check {
+		background: var(--fg);
+		border-color: var(--fg);
 	}
 </style>

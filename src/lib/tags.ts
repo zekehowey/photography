@@ -11,7 +11,8 @@ export const CATEGORIES = [
 	{ id: 'camera', label: 'Camera', placeholder: 'Sony A7IV, Nikon FM2…' },
 	{ id: 'lens', label: 'Lens', placeholder: '50mm f/1.8…' },
 	{ id: 'medium', label: 'Medium', placeholder: 'analog, digital…' },
-	{ id: 'photographer', label: 'Photographer', placeholder: 'who shot it' }
+	{ id: 'photographer', label: 'Photographer', placeholder: 'who shot it' },
+	{ id: 'tag', label: 'Tags', placeholder: 'anything else…' }
 ] as const;
 
 export type Category = (typeof CATEGORIES)[number]['id'];

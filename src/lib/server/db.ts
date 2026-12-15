@@ -183,6 +183,65 @@ export async function deletePhoto(id: string): Promise<{ ext: string } | null> {
 	return row;
 }
 
+export interface BulkUpdate {
+	ids: string[];
+	add: Tag[];
+	remove: Pick<Tag, 'category' | 'slug'>[];
+	private?: boolean;
+}
+
+/**
+ * Adds and removes tags (and optionally sets privacy) on many photos in one
+ * transaction. Returns each photo's tags afterwards.
+ */
+export async function bulkUpdate(update: BulkUpdate): Promise<Record<string, Tag[]>> {
+	const ids = JSON.stringify(update.ids);
+	const inIds = 'SELECT value FROM json_each(?)';
+	const results = await env.DB.batch<PhotoTagRow>([
+		...update.add.flatMap((tag) => [
+			env.DB.prepare(
+				'INSERT INTO tags (category, name, slug) VALUES (?, ?, ?) ON CONFLICT (category, slug) DO NOTHING'
+			).bind(tag.category, tag.name, tag.slug),
+			env.DB.prepare(
+				`INSERT OR IGNORE INTO photo_tags (photo_id, tag_id)
+				 SELECT p.id, t.id FROM photos p, tags t
+				 WHERE p.id IN (${inIds}) AND t.category = ? AND t.slug = ?`
+			).bind(ids, tag.category, tag.slug)
+		]),
+		...update.remove.map((tag) =>
+			env.DB.prepare(
+				`DELETE FROM photo_tags WHERE photo_id IN (${inIds})
+				 AND tag_id IN (SELECT id FROM tags WHERE category = ? AND slug = ?)`
+			).bind(ids, tag.category, tag.slug)
+		),
+		...(typeof update.private === 'boolean'
+			? [
+					env.DB.prepare(`UPDATE photos SET private = ? WHERE id IN (${inIds})`).bind(
+						update.private ? 1 : 0,
+						ids
+					)
+				]
+			: []),
+		deleteUnusedTags(),
+		env.DB.prepare(
+			`SELECT pt.photo_id, t.category, t.name, t.slug
+			 FROM photo_tags pt JOIN tags t ON t.id = pt.tag_id
+			 WHERE pt.photo_id IN (${inIds})
+			 ORDER BY t.name COLLATE NOCASE`
+		).bind(ids)
+	]);
+
+	const byPhoto: Record<string, Tag[]> = Object.fromEntries(update.ids.map((id) => [id, []]));
+	for (const row of results.at(-1)!.results) {
+		byPhoto[row.photo_id]?.push({
+			category: row.category,
+			name: formatTagName(row.category, row.name),
+			slug: row.slug
+		});
+	}
+	return byPhoto;
+}
+
 function tagStatements(photoId: string, tags: Tag[]): D1PreparedStatement[] {
 	return tags.flatMap((tag) => [
 		// The first spelling of a tag wins ("Portra 400" vs "portra 400").

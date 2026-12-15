@@ -13,7 +13,10 @@
 		ontoggle,
 		oncolor,
 		onclear,
-		onsort
+		onsort,
+		authed = false,
+		selecting = false,
+		onselect
 	}: {
 		photos: Photo[];
 		visible: Photo[];
@@ -26,6 +29,10 @@
 		oncolor: (color: ColorId | null) => void;
 		onclear: () => void;
 		onsort: (sort: Sort) => void;
+		authed?: boolean;
+		selecting?: boolean;
+		/** starts or stops selecting photos for bulk editing */
+		onselect?: () => void;
 	} = $props();
 
 	let open = $state(false);
@@ -129,6 +136,11 @@
 		{/if}
 	</div>
 	<div class="right">
+		{#if authed}
+			<button class="link select" class:on={selecting} onclick={onselect}>
+				{selecting ? 'Done' : 'Select'}
+			</button>
+		{/if}
 		{#each SORTS as s (s.id)}
 			<button class="link" class:on={sort === s.id} onclick={() => onsort(s.id)}>{s.label}</button>
 		{/each}
@@ -258,5 +270,8 @@
 		font-variant-numeric: tabular-nums;
 		opacity: 0.55;
 		font-size: 0.75rem;
+	}
+	.select {
+		margin-right: 0.75rem;
 	}
 </style>

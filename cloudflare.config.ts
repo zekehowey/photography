@@ -6,9 +6,9 @@ export default defineConfig({
 		compatibilityDate: '2026-12-01',
 		observability: { enabled: true },
 		env: {
-			// Photo + tag metadata. Provisioned automatically on first deploy.
-			DB: bindings.d1({ name: 'lookbook' }),
-			// Image files. Provisioned automatically on first deploy.
+			// Photo + tag metadata.
+			DB: bindings.d1({ id: 'a6112861-1758-4867-9ecb-443f3e6c822a', name: 'lookbook' }),
+			// Image files.
 			PHOTOS: bindings.r2({ name: 'lookbook-photos' }),
 			// Password that unlocks uploading/editing. Set with `cf workers secrets update`.
 			ADMIN_PASSWORD: bindings.secret(),

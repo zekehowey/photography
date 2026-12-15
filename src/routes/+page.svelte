@@ -29,7 +29,7 @@
 	);
 	const colorParam = page.url.searchParams.get('color');
 	let color: ColorId | null = $state(isColor(colorParam) ? colorParam : null);
-	let sort: Sort = $state('newest');
+	let sort: Sort = $state('color');
 	let seed = $state(Math.random());
 
 	// Photos matching the tag filters (the colour swatches count against these).

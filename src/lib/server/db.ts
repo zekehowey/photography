@@ -1,6 +1,6 @@
 import { env } from 'cloudflare:workers';
 import type { Palette } from '#lib/color.ts';
-import type { Category, Photo, Tag } from '#lib/tags.ts';
+import { formatTagName, type Category, type Photo, type Tag } from '#lib/tags.ts';
 
 interface PhotoRow {
 	id: string;
@@ -32,7 +32,11 @@ export async function listPhotos(): Promise<Photo[]> {
 	const byPhoto = new Map<string, Tag[]>();
 	for (const row of tags.results as PhotoTagRow[]) {
 		const list = byPhoto.get(row.photo_id) ?? [];
-		list.push({ category: row.category, name: row.name, slug: row.slug });
+		list.push({
+			category: row.category,
+			name: formatTagName(row.category, row.name),
+			slug: row.slug
+		});
 		byPhoto.set(row.photo_id, list);
 	}
 
@@ -55,7 +59,12 @@ export async function listTags(): Promise<Tag[]> {
 		 WHERE id IN (SELECT tag_id FROM photo_tags)
 		 ORDER BY name COLLATE NOCASE`
 	).all<Tag>();
-	return results;
+	return results.map(withDisplayName);
+}
+
+/** Tags stored before names were title-cased still display consistently. */
+function withDisplayName(tag: Tag): Tag {
+	return { ...tag, name: formatTagName(tag.category, tag.name) };
 }
 
 function parsePalette(json: string | null): Palette | null {
@@ -107,7 +116,7 @@ export async function setPhotoTags(id: string, tags: Tag[]): Promise<Tag[] | nul
 			 WHERE pt.photo_id = ? ORDER BY t.name COLLATE NOCASE`
 		).bind(id)
 	]);
-	return results.at(-1)!.results;
+	return results.at(-1)!.results.map(withDisplayName);
 }
 
 export async function deletePhoto(id: string): Promise<{ ext: string } | null> {

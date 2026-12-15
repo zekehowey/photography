@@ -2,8 +2,9 @@
 	import { fade } from 'svelte/transition';
 	import { flip } from 'svelte/animate';
 	import { goto } from '$app/navigation';
+	import Cropper from '#lib/components/Cropper.svelte';
 	import TagEditor from '#lib/components/TagEditor.svelte';
-	import { prepareImage } from '#lib/image.ts';
+	import { cropPreview, FULL, isFull, prepareImage, type Crop } from '#lib/image.ts';
 	import { errorMessage, type TagInput } from '#lib/tags.ts';
 	import type { PageProps } from './$types';
 
@@ -12,7 +13,11 @@
 	interface Item {
 		id: string;
 		file: File;
+		/** the whole image, for the crop editor */
+		source: string;
+		/** what the list shows: the cropped image once a crop is applied */
 		preview: string;
+		crop: Crop;
 		status: 'waiting' | 'working' | 'done' | 'error';
 		message?: string;
 	}
@@ -22,6 +27,7 @@
 	let uploading = $state(false);
 	let dragging = $state(false);
 	let input: HTMLInputElement;
+	let cropping: Item | null = $state(null);
 
 	let pending = $derived(items.filter((i) => i.status !== 'done'));
 	let doneCount = $derived(items.filter((i) => i.status === 'done').length);
@@ -29,18 +35,29 @@
 	function addFiles(files: Iterable<File>) {
 		for (const file of files) {
 			if (!file.type.startsWith('image/')) continue;
+			const url = URL.createObjectURL(file);
 			items.push({
 				id: crypto.randomUUID(),
 				file,
-				preview: URL.createObjectURL(file),
+				source: url,
+				preview: url,
+				crop: FULL,
 				status: 'waiting'
 			});
 		}
 	}
 
 	function removeItem(item: Item) {
-		URL.revokeObjectURL(item.preview);
+		URL.revokeObjectURL(item.source);
+		if (item.preview !== item.source) URL.revokeObjectURL(item.preview);
 		items = items.filter((i) => i !== item);
+	}
+
+	async function applyCrop(item: Item, crop: Crop) {
+		cropping = null;
+		if (item.preview !== item.source) URL.revokeObjectURL(item.preview);
+		item.crop = crop;
+		item.preview = isFull(crop) ? item.source : await cropPreview(item.file, crop);
 	}
 
 	async function upload() {
@@ -50,7 +67,7 @@
 			item.status = 'working';
 			item.message = undefined;
 			try {
-				const image = await prepareImage(item.file);
+				const image = await prepareImage(item.file, item.crop);
 				const ext = image.large.type === 'image/webp' ? 'webp' : 'jpg';
 				const body = new FormData();
 				body.set('large', image.large, `large.${ext}`);
@@ -129,6 +146,14 @@
 					<img src={item.preview} alt="" />
 					{#if item.status === 'waiting' || item.status === 'error'}
 						<button
+							class="crop"
+							onclick={() => (cropping = item)}
+							disabled={uploading}
+							aria-label="Crop photo"
+						>
+							{isFull(item.crop) ? 'Crop' : 'Cropped'}
+						</button>
+						<button
 							class="remove"
 							onclick={() => removeItem(item)}
 							aria-label="Remove"
@@ -170,6 +195,17 @@
 		<a class="link" href="/">Cancel</a>
 	</div>
 </div>
+
+{#if cropping}
+	{@const item = cropping}
+	<Cropper
+		file={item.file}
+		src={item.source}
+		crop={item.crop}
+		onapply={(crop) => applyCrop(item, crop)}
+		onclose={() => (cropping = null)}
+	/>
+{/if}
 
 <style>
 	.upload {
@@ -234,6 +270,20 @@
 		border: 0;
 		background: var(--bg);
 		cursor: pointer;
+	}
+	.crop {
+		position: absolute;
+		left: 0;
+		bottom: 0;
+		border: 0;
+		padding: 0.25rem 0.5rem;
+		font-size: 0.6875rem;
+		background: var(--bg);
+		cursor: pointer;
+		transition: background 150ms;
+	}
+	.crop:hover:not(:disabled) {
+		background: var(--hover);
 	}
 	.status,
 	.message {

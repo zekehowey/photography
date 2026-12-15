@@ -1,5 +1,12 @@
 <script lang="ts">
-	import { CATEGORIES, slugify, type Category, type Tag, type TagInput } from '#lib/tags.ts';
+	import {
+		CATEGORIES,
+		formatTagName,
+		slugify,
+		type Category,
+		type Tag,
+		type TagInput
+	} from '#lib/tags.ts';
 
 	let { tags = $bindable([]), suggestions = [] }: { tags: TagInput[]; suggestions?: Tag[] } =
 		$props();
@@ -55,7 +62,7 @@
 		if (tags.some((t) => t.category === category && slugify(t.name) === slug)) return;
 		// Reuse the existing spelling if this tag is already in the library.
 		const known = suggestions.find((s) => s.category === category && s.slug === slug);
-		tags = [...tags, { category, name: known?.name ?? name }];
+		tags = [...tags, { category, name: known?.name ?? formatTagName(category, name) }];
 	}
 
 	/** Adds whatever is typed (comma-separated). Used when leaving the field. */
@@ -159,7 +166,7 @@
 									onmouseenter={() => (highlight = i)}
 								>
 									{#if option.kind === 'new'}
-										<span class="muted">Add</span> “{option.name}”
+										<span class="muted">Add</span> “{formatTagName(category.id, option.name)}”
 									{:else}
 										{option.name}
 										{#if option.kind === 'similar'}<span class="hint">existing</span>{/if}

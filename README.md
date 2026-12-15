@@ -40,9 +40,9 @@ The app creates its own tables on the first request (see
   for the viewer and a 1000px version for the grid, as WebP (or JPEG on older
   Safari). The original file is not stored. Each photo can be cropped first;
   **Auto-trim border** finds a plain frame or film rebate and removes it.
-- **Privacy**: by default, the whole site needs the password, including viewing.
-  Set `PUBLIC_GALLERY` to `'true'` in `cloudflare.config.ts` to let anyone with
-  the link browse. Uploading and editing always need the password.
+- **Privacy**: anyone with the link can browse. Uploading and editing need the
+  password, and so does seeing photos uploaded with **Make private** on. The
+  home page has no links: go to `/upload` (or `/login`) to sign in.
 
 ## Develop locally
 

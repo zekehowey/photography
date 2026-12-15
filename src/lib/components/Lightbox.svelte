@@ -160,7 +160,10 @@
 				{/each}
 			</dl>
 			{#if authed}
-				<button class="link edit" onclick={startEdit}>Edit tags</button>
+				<div class="owner">
+					<button class="link" onclick={startEdit}>Edit tags</button>
+					{#if photo.private}<span class="label">Private</span>{/if}
+				</div>
 			{/if}
 		{/if}
 		{#if errorMessage}<p class="error">{errorMessage}</p>{/if}
@@ -259,7 +262,10 @@
 	.tag:hover {
 		border-bottom-color: var(--fg);
 	}
-	.edit {
+	.owner {
+		display: flex;
+		align-items: center;
+		gap: 1rem;
 		margin-top: 1rem;
 	}
 	.actions {

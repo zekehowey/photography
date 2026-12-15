@@ -10,6 +10,7 @@ interface PhotoRow {
 	ext: string;
 	created_at: number;
 	palette: string | null;
+	private: number;
 }
 
 interface PhotoTagRow {
@@ -19,12 +20,17 @@ interface PhotoTagRow {
 	slug: string;
 }
 
-export async function listPhotos(): Promise<Photo[]> {
+/** All photos, newest first. Private ones only when `includePrivate`. */
+export async function listPhotos(includePrivate: boolean): Promise<Photo[]> {
+	const visible = includePrivate ? '1' : 'p.private = 0';
 	const [photos, tags] = await env.DB.batch<PhotoRow | PhotoTagRow>([
-		env.DB.prepare('SELECT * FROM photos ORDER BY created_at DESC'),
+		env.DB.prepare(`SELECT * FROM photos p WHERE ${visible} ORDER BY created_at DESC`),
 		env.DB.prepare(
 			`SELECT pt.photo_id, t.category, t.name, t.slug
-			 FROM photo_tags pt JOIN tags t ON t.id = pt.tag_id
+			 FROM photo_tags pt
+			 JOIN tags t ON t.id = pt.tag_id
+			 JOIN photos p ON p.id = pt.photo_id
+			 WHERE ${visible}
 			 ORDER BY t.name COLLATE NOCASE`
 		)
 	]);
@@ -48,6 +54,7 @@ export async function listPhotos(): Promise<Photo[]> {
 		ext: row.ext,
 		createdAt: row.created_at,
 		palette: parsePalette(row.palette),
+		private: row.private === 1,
 		tags: byPhoto.get(row.id) ?? []
 	}));
 }
@@ -76,6 +83,13 @@ function parsePalette(json: string | null): Palette | null {
 	}
 }
 
+export async function isPhotoPublic(id: string): Promise<boolean> {
+	const row = await env.DB.prepare('SELECT private FROM photos WHERE id = ?')
+		.bind(id)
+		.first<{ private: number }>();
+	return row?.private === 0;
+}
+
 export async function setPalette(id: string, palette: Palette): Promise<boolean> {
 	const { meta } = await env.DB.prepare('UPDATE photos SET palette = ? WHERE id = ?')
 		.bind(JSON.stringify(palette), id)
@@ -89,7 +103,7 @@ export async function insertPhoto(
 ): Promise<void> {
 	await env.DB.batch([
 		env.DB.prepare(
-			'INSERT INTO photos (id, width, height, color, ext, created_at, palette) VALUES (?, ?, ?, ?, ?, ?, ?)'
+			'INSERT INTO photos (id, width, height, color, ext, created_at, palette, private) VALUES (?, ?, ?, ?, ?, ?, ?, ?)'
 		).bind(
 			photo.id,
 			photo.width,
@@ -97,7 +111,8 @@ export async function insertPhoto(
 			photo.color,
 			photo.ext,
 			Date.now(),
-			photo.palette ? JSON.stringify(photo.palette) : null
+			photo.palette ? JSON.stringify(photo.palette) : null,
+			photo.private ? 1 : 0
 		),
 		...tagStatements(photo.id, tags)
 	]);

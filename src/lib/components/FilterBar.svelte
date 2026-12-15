@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { scale, slide } from 'svelte/transition';
+	import { slide } from 'svelte/transition';
 	import { COLORS, hasColor, type ColorId } from '#lib/color.ts';
 	import { CATEGORIES, tagKey, type Photo, type Sort, type Tag } from '#lib/tags.ts';
 
@@ -30,8 +30,21 @@
 
 	let open = $state(false);
 
+	interface Entry {
+		key: string;
+		name: string;
+		count: number;
+		on: boolean;
+		toggle: () => void;
+	}
+	interface Column {
+		id: string;
+		label: string;
+		entries: Entry[];
+	}
+
 	// Every tag in the library, with how many of the currently visible photos carry it.
-	let groups = $derived.by(() => {
+	let tagColumns: Column[] = $derived.by(() => {
 		const all = new Map<string, Tag>();
 		for (const p of photos) for (const t of p.tags) all.set(tagKey(t), all.get(tagKey(t)) ?? t);
 		const counts = new Map<string, number>();
@@ -39,25 +52,49 @@
 			for (const t of p.tags) counts.set(tagKey(t), (counts.get(tagKey(t)) ?? 0) + 1);
 
 		return CATEGORIES.map((c) => ({
-			...c,
-			tags: [...all.values()]
+			id: c.id,
+			label: c.label,
+			entries: [...all.values()]
 				.filter((t) => t.category === c.id)
-				.map((t) => ({ ...t, key: tagKey(t), count: counts.get(tagKey(t)) ?? 0 }))
 				.sort((a, b) => a.name.localeCompare(b.name))
-		})).filter((g) => g.tags.length > 0);
+				.map((t) => {
+					const key = tagKey(t);
+					return {
+						key,
+						name: t.name,
+						count: counts.get(key) ?? 0,
+						on: active.has(key),
+						toggle: () => ontoggle(key)
+					};
+				})
+		})).filter((c) => c.entries.length > 0);
 	});
 
-	// Only colours that some photo (within the tag filter) actually has.
-	let colors = $derived(
-		COLORS.map((c) => ({
-			...c,
-			count: tagMatches.filter((p) => hasColor(p.palette, c.id)).length
-		})).filter((c) => c.count > 0 || c.id === color)
+	// Colours found in any photo. Counts are within the tag filter (only one
+	// colour can be picked at a time, so the colour filter itself is ignored).
+	let colorColumn: Column = $derived({
+		id: 'color',
+		label: 'Color',
+		entries: COLORS.filter((c) => photos.some((p) => hasColor(p.palette, c.id))).map((c) => ({
+			key: `color:${c.id}`,
+			name: c.label,
+			count: tagMatches.filter((p) => hasColor(p.palette, c.id)).length,
+			on: color === c.id,
+			toggle: () => oncolor(color === c.id ? null : c.id)
+		}))
+	});
+
+	// Colour sits right after Subject.
+	let columns = $derived(
+		[...tagColumns.slice(0, 1), colorColumn, ...tagColumns.slice(1)].filter(
+			(c) => c.entries.length > 0
+		)
 	);
+
 	let activeColor = $derived(COLORS.find((c) => c.id === color));
 	let filterCount = $derived(active.size + (color ? 1 : 0));
 
-	let activeTags = $derived(groups.flatMap((g) => g.tags).filter((t) => active.has(t.key)));
+	let activeTags = $derived(tagColumns.flatMap((c) => c.entries).filter((e) => e.on));
 
 	const SORTS: { id: Sort; label: string }[] = [
 		{ id: 'newest', label: 'Newest' },
@@ -79,16 +116,11 @@
 				transition:slide={{ axis: 'x', duration: 200 }}
 				aria-label="Remove colour filter: {activeColor.label}"
 			>
-				<span class="dot" style:background={activeColor.swatch}></span>
 				{activeColor.label} <span aria-hidden="true">×</span>
 			</button>
 		{/if}
 		{#each activeTags as tag (tag.key)}
-			<button
-				class="pill"
-				onclick={() => ontoggle(tag.key)}
-				transition:slide={{ axis: 'x', duration: 200 }}
-			>
+			<button class="pill" onclick={tag.toggle} transition:slide={{ axis: 'x', duration: 200 }}>
 				{tag.name} <span aria-hidden="true">×</span>
 			</button>
 		{/each}
@@ -106,45 +138,24 @@
 
 {#if open}
 	<div class="panel" transition:slide={{ duration: 250 }}>
-		{#if colors.length}
-			<div class="colors">
-				<h2 class="label">Color</h2>
-				<div class="swatches">
-					{#each colors as c (c.id)}
-						{@const on = color === c.id}
-						<button
-							class="swatch"
-							class:on
-							style:background={c.swatch}
-							transition:scale={{ duration: 200, start: 0.6 }}
-							onclick={() => oncolor(on ? null : c.id)}
-							aria-pressed={on}
-							aria-label="{c.label} ({c.count})"
-							title="{c.label} · {c.count}"
-						></button>
-					{/each}
-				</div>
-			</div>
-		{/if}
-		{#if groups.length === 0}
+		{#if columns.length === 0}
 			<p class="muted">No tags yet. Add some when you upload.</p>
 		{/if}
 		<div class="groups">
-			{#each groups as group (group.id)}
+			{#each columns as column (column.id)}
 				<section>
-					<h2 class="label">{group.label}</h2>
+					<h2 class="label">{column.label}</h2>
 					<ul>
-						{#each group.tags as tag (tag.key)}
-							{@const on = active.has(tag.key)}
+						{#each column.entries as entry (entry.key)}
 							<li>
 								<button
 									class="tag"
-									class:on
-									disabled={!on && tag.count === 0}
-									onclick={() => ontoggle(tag.key)}
-									aria-pressed={on}
+									class:on={entry.on}
+									disabled={!entry.on && entry.count === 0}
+									onclick={entry.toggle}
+									aria-pressed={entry.on}
 								>
-									{tag.name}<span class="n">{tag.count}</span>
+									{entry.name}<span class="n">{entry.count}</span>
 								</button>
 							</li>
 						{/each}
@@ -184,49 +195,6 @@
 		font-size: 0.75rem;
 		cursor: pointer;
 		white-space: nowrap;
-	}
-	.pill {
-		display: inline-flex;
-		align-items: center;
-		gap: 0.35rem;
-	}
-	.dot {
-		width: 0.6rem;
-		height: 0.6rem;
-		box-shadow: 0 0 0 1px var(--bg);
-	}
-	.colors {
-		display: flex;
-		align-items: center;
-		gap: 1.5rem;
-		padding: 1.25rem var(--pad) 0;
-	}
-	.colors h2 {
-		margin: 0;
-	}
-	.swatches {
-		display: flex;
-		flex-wrap: wrap;
-		gap: 0.375rem;
-	}
-	.swatch {
-		width: 1.5rem;
-		height: 1.5rem;
-		padding: 0;
-		border: 1px solid color-mix(in srgb, var(--fg) 15%, transparent);
-		cursor: pointer;
-		transition:
-			opacity 150ms,
-			transform 150ms var(--ease),
-			box-shadow 150ms;
-	}
-	.swatch:hover {
-		transform: scale(1.12);
-	}
-	.swatch.on {
-		box-shadow:
-			0 0 0 2px var(--bg),
-			0 0 0 3.5px var(--fg);
 	}
 	.count {
 		font-variant-numeric: tabular-nums;

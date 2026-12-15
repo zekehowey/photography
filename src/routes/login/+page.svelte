@@ -22,6 +22,7 @@
 				autofocus
 				required
 			/>
+			<input type="hidden" name="next" value={data.next} />
 			<button class="button primary" type="submit">Enter</button>
 			{#if form?.message}<p class="error">{form.message}</p>{/if}
 		</form>

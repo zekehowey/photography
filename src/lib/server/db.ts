@@ -1,5 +1,6 @@
 import { env } from 'cloudflare:workers';
-import type { Category, Photo, Tag } from '#lib/tags.ts';
+import type { Palette } from '#lib/color.ts';
+import { formatTagName, type Category, type Photo, type Tag } from '#lib/tags.ts';
 
 interface PhotoRow {
 	id: string;
@@ -8,6 +9,7 @@ interface PhotoRow {
 	color: string;
 	ext: string;
 	created_at: number;
+	palette: string | null;
 }
 
 interface PhotoTagRow {
@@ -30,7 +32,11 @@ export async function listPhotos(): Promise<Photo[]> {
 	const byPhoto = new Map<string, Tag[]>();
 	for (const row of tags.results as PhotoTagRow[]) {
 		const list = byPhoto.get(row.photo_id) ?? [];
-		list.push({ category: row.category, name: row.name, slug: row.slug });
+		list.push({
+			category: row.category,
+			name: formatTagName(row.category, row.name),
+			slug: row.slug
+		});
 		byPhoto.set(row.photo_id, list);
 	}
 
@@ -41,6 +47,7 @@ export async function listPhotos(): Promise<Photo[]> {
 		color: row.color,
 		ext: row.ext,
 		createdAt: row.created_at,
+		palette: parsePalette(row.palette),
 		tags: byPhoto.get(row.id) ?? []
 	}));
 }
@@ -52,7 +59,28 @@ export async function listTags(): Promise<Tag[]> {
 		 WHERE id IN (SELECT tag_id FROM photo_tags)
 		 ORDER BY name COLLATE NOCASE`
 	).all<Tag>();
-	return results;
+	return results.map(withDisplayName);
+}
+
+/** Tags stored before names were title-cased still display consistently. */
+function withDisplayName(tag: Tag): Tag {
+	return { ...tag, name: formatTagName(tag.category, tag.name) };
+}
+
+function parsePalette(json: string | null): Palette | null {
+	if (!json) return null;
+	try {
+		return JSON.parse(json) as Palette;
+	} catch {
+		return null;
+	}
+}
+
+export async function setPalette(id: string, palette: Palette): Promise<boolean> {
+	const { meta } = await env.DB.prepare('UPDATE photos SET palette = ? WHERE id = ?')
+		.bind(JSON.stringify(palette), id)
+		.run();
+	return meta.changes > 0;
 }
 
 export async function insertPhoto(
@@ -61,8 +89,16 @@ export async function insertPhoto(
 ): Promise<void> {
 	await env.DB.batch([
 		env.DB.prepare(
-			'INSERT INTO photos (id, width, height, color, ext, created_at) VALUES (?, ?, ?, ?, ?, ?)'
-		).bind(photo.id, photo.width, photo.height, photo.color, photo.ext, Date.now()),
+			'INSERT INTO photos (id, width, height, color, ext, created_at, palette) VALUES (?, ?, ?, ?, ?, ?, ?)'
+		).bind(
+			photo.id,
+			photo.width,
+			photo.height,
+			photo.color,
+			photo.ext,
+			Date.now(),
+			photo.palette ? JSON.stringify(photo.palette) : null
+		),
 		...tagStatements(photo.id, tags)
 	]);
 }
@@ -80,7 +116,7 @@ export async function setPhotoTags(id: string, tags: Tag[]): Promise<Tag[] | nul
 			 WHERE pt.photo_id = ? ORDER BY t.name COLLATE NOCASE`
 		).bind(id)
 	]);
-	return results.at(-1)!.results;
+	return results.at(-1)!.results.map(withDisplayName);
 }
 
 export async function deletePhoto(id: string): Promise<{ ext: string } | null> {

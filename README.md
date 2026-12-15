@@ -19,17 +19,27 @@ The app creates its own tables on the first request (see
 ## How it works
 
 - **Tags** are free text, but each one belongs to a category: Subject, Film,
-  Camera, Lens, Medium and Photographer. Categories keep the filter panel tidy;
-  autocomplete reuses tags you've already typed. Edit `CATEGORIES` in
+  Camera, Lens, Medium and Photographer. Categories keep the filter panel tidy.
+  While typing, a dropdown suggests existing tags (Enter picks the highlighted
+  one), so "Landscape" and "landscape" don't end up as two tags. Tags are
+  title-cased ("golden hour" → "Golden Hour") without lowering capitals you
+  typed; words with a slash (f/1.8, u/name) and photographer names are kept
+  as typed. Edit `CATEGORIES` in
   `src/lib/tags.ts` to add, rename or reorder them.
 - **Filtering** combines tags with AND: `sunset` + `Portra 400` shows sunsets
   shot on Portra 400. Tags that would leave nothing selectable are greyed out.
   The active filter is kept in the URL, so you can bookmark a view.
-- **Sorting**: Newest, Oldest or Shuffle. Tiles glide to their new positions
+- **Colour**: on upload, the browser measures how much of each photo falls into
+  12 colour families. The filter panel has swatches for the colours present,
+  and the Color sort arranges the grid as a spectrum. Photos uploaded before
+  this existed are analysed automatically the next time you open the home page
+  while signed in. Thresholds and families are in `src/lib/color.ts`.
+- **Sorting**: Newest, Oldest, Shuffle or Color. Tiles glide to their new positions
   whenever the filter or sort changes.
 - **Uploading** resizes photos in your browser before upload: a 2560px version
   for the viewer and a 1000px version for the grid, as WebP (or JPEG on older
-  Safari). The original file is not stored.
+  Safari). The original file is not stored. Each photo can be cropped first;
+  **Auto-trim border** finds a plain frame or film rebate and removes it.
 - **Privacy**: by default, the whole site needs the password, including viewing.
   Set `PUBLIC_GALLERY` to `'true'` in `cloudflare.config.ts` to let anyone with
   the link browse. Uploading and editing always need the password.

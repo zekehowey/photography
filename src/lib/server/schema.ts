@@ -32,7 +32,9 @@ const MIGRATIONS: string[][] = [
 			PRIMARY KEY (photo_id, tag_id)
 		)`,
 		`CREATE INDEX IF NOT EXISTS photo_tags_tag_id ON photo_tags (tag_id)`
-	]
+	],
+	// 2: colour analysis (JSON, see #lib/color.ts)
+	[`ALTER TABLE photos ADD COLUMN palette TEXT`]
 ];
 
 let ready: Promise<void> | null = null;

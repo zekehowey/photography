@@ -1,21 +1,29 @@
 <script lang="ts">
-	import { slide } from 'svelte/transition';
+	import { scale, slide } from 'svelte/transition';
+	import { COLORS, hasColor, type ColorId } from '#lib/color.ts';
 	import { CATEGORIES, tagKey, type Photo, type Sort, type Tag } from '#lib/tags.ts';
 
 	let {
 		photos,
 		visible,
+		tagMatches,
 		active,
+		color,
 		sort,
 		ontoggle,
+		oncolor,
 		onclear,
 		onsort
 	}: {
 		photos: Photo[];
 		visible: Photo[];
+		/** photos matching the tag filters, ignoring the colour filter */
+		tagMatches: Photo[];
 		active: Set<string>;
+		color: ColorId | null;
 		sort: Sort;
 		ontoggle: (key: string) => void;
+		oncolor: (color: ColorId | null) => void;
 		onclear: () => void;
 		onsort: (sort: Sort) => void;
 	} = $props();
@@ -39,20 +47,42 @@
 		})).filter((g) => g.tags.length > 0);
 	});
 
+	// Only colours that some photo (within the tag filter) actually has.
+	let colors = $derived(
+		COLORS.map((c) => ({
+			...c,
+			count: tagMatches.filter((p) => hasColor(p.palette, c.id)).length
+		})).filter((c) => c.count > 0 || c.id === color)
+	);
+	let activeColor = $derived(COLORS.find((c) => c.id === color));
+	let filterCount = $derived(active.size + (color ? 1 : 0));
+
 	let activeTags = $derived(groups.flatMap((g) => g.tags).filter((t) => active.has(t.key)));
 
 	const SORTS: { id: Sort; label: string }[] = [
 		{ id: 'newest', label: 'Newest' },
 		{ id: 'oldest', label: 'Oldest' },
-		{ id: 'shuffle', label: 'Shuffle' }
+		{ id: 'shuffle', label: 'Shuffle' },
+		{ id: 'color', label: 'Color' }
 	];
 </script>
 
 <div class="bar">
 	<div class="left">
 		<button class="link" class:on={open} onclick={() => (open = !open)} aria-expanded={open}>
-			Filter{active.size ? ` (${active.size})` : ''}
+			Filter{filterCount ? ` (${filterCount})` : ''}
 		</button>
+		{#if activeColor}
+			<button
+				class="pill"
+				onclick={() => oncolor(null)}
+				transition:slide={{ axis: 'x', duration: 200 }}
+				aria-label="Remove colour filter: {activeColor.label}"
+			>
+				<span class="dot" style:background={activeColor.swatch}></span>
+				{activeColor.label} <span aria-hidden="true">×</span>
+			</button>
+		{/if}
 		{#each activeTags as tag (tag.key)}
 			<button
 				class="pill"
@@ -62,7 +92,7 @@
 				{tag.name} <span aria-hidden="true">×</span>
 			</button>
 		{/each}
-		{#if active.size}
+		{#if filterCount}
 			<button class="link muted" onclick={onclear}>Clear</button>
 		{/if}
 	</div>
@@ -76,6 +106,26 @@
 
 {#if open}
 	<div class="panel" transition:slide={{ duration: 250 }}>
+		{#if colors.length}
+			<div class="colors">
+				<h2 class="label">Color</h2>
+				<div class="swatches">
+					{#each colors as c (c.id)}
+						{@const on = color === c.id}
+						<button
+							class="swatch"
+							class:on
+							style:background={c.swatch}
+							transition:scale={{ duration: 200, start: 0.6 }}
+							onclick={() => oncolor(on ? null : c.id)}
+							aria-pressed={on}
+							aria-label="{c.label} ({c.count})"
+							title="{c.label} · {c.count}"
+						></button>
+					{/each}
+				</div>
+			</div>
+		{/if}
 		{#if groups.length === 0}
 			<p class="muted">No tags yet. Add some when you upload.</p>
 		{/if}
@@ -134,6 +184,49 @@
 		font-size: 0.75rem;
 		cursor: pointer;
 		white-space: nowrap;
+	}
+	.pill {
+		display: inline-flex;
+		align-items: center;
+		gap: 0.35rem;
+	}
+	.dot {
+		width: 0.6rem;
+		height: 0.6rem;
+		box-shadow: 0 0 0 1px var(--bg);
+	}
+	.colors {
+		display: flex;
+		align-items: center;
+		gap: 1.5rem;
+		padding: 1.25rem var(--pad) 0;
+	}
+	.colors h2 {
+		margin: 0;
+	}
+	.swatches {
+		display: flex;
+		flex-wrap: wrap;
+		gap: 0.375rem;
+	}
+	.swatch {
+		width: 1.5rem;
+		height: 1.5rem;
+		padding: 0;
+		border: 1px solid color-mix(in srgb, var(--fg) 15%, transparent);
+		cursor: pointer;
+		transition:
+			opacity 150ms,
+			transform 150ms var(--ease),
+			box-shadow 150ms;
+	}
+	.swatch:hover {
+		transform: scale(1.12);
+	}
+	.swatch.on {
+		box-shadow:
+			0 0 0 2px var(--bg),
+			0 0 0 3.5px var(--fg);
 	}
 	.count {
 		font-variant-numeric: tabular-nums;

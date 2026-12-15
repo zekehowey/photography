@@ -1,3 +1,5 @@
+import type { Palette } from './color.ts';
+
 /**
  * Tag categories. Every tag belongs to exactly one category, which keeps the
  * filter panel organised ("Film" vs "Camera") while the values stay free text.
@@ -25,6 +27,7 @@ export interface Tag extends TagInput {
 
 export interface Photo {
 	id: string;
+	palette: Palette | null;
 	width: number;
 	height: number;
 	color: string;
@@ -48,6 +51,42 @@ export function slugify(name: string): string {
 		.replace(/^-+|-+$/g, '');
 }
 
+// Joining words stay lowercase unless they start the tag ("Point and Shoot").
+const MINOR_WORDS = new Set([
+	'a',
+	'an',
+	'and',
+	'as',
+	'at',
+	'by',
+	'for',
+	'in',
+	'of',
+	'on',
+	'or',
+	'the',
+	'to',
+	'with'
+]);
+
+/**
+ * Title-cases a tag for consistent display: "golden hour" → "Golden Hour".
+ * Only first letters are raised, so "Nikon FM2" keeps its capitals. Words with
+ * a slash ("f/1.8", "u/name") are left as typed, and so are photographer
+ * names, which are often handles.
+ */
+export function formatTagName(category: string, name: string): string {
+	if (category === 'photographer') return name;
+	return name
+		.split(' ')
+		.map((word, i) => {
+			if (word.includes('/')) return word;
+			if (i > 0 && MINOR_WORDS.has(word.toLowerCase())) return word.toLowerCase();
+			return word.charAt(0).toUpperCase() + word.slice(1);
+		})
+		.join(' ');
+}
+
 /** The key used for a tag in filters and the URL, e.g. `film:portra-400`. */
 export function tagKey(tag: { category: string; slug: string }): string {
 	return `${tag.category}:${tag.slug}`;
@@ -62,7 +101,7 @@ export function cleanTags(input: unknown): Tag[] {
 		if (!raw || typeof raw !== 'object') continue;
 		const { category, name } = raw as Record<string, unknown>;
 		if (!isCategory(category) || typeof name !== 'string') continue;
-		const trimmed = name.trim().replace(/\s+/g, ' ').slice(0, 60);
+		const trimmed = formatTagName(category, name.trim().replace(/\s+/g, ' ').slice(0, 60));
 		const slug = slugify(trimmed);
 		if (!slug) continue;
 		const key = tagKey({ category, slug });
@@ -77,7 +116,7 @@ export function imageUrl(photo: Pick<Photo, 'id' | 'ext'>, size: 'thumb' | 'larg
 	return `/img/${photo.id}/${size}.${photo.ext}`;
 }
 
-export type Sort = 'newest' | 'oldest' | 'shuffle';
+export type Sort = 'newest' | 'oldest' | 'shuffle' | 'color';
 
 /** Pulls a readable message out of a failed API response. */
 export async function errorMessage(res: Response): Promise<string> {

@@ -1,5 +1,6 @@
 import { env } from 'cloudflare:workers';
 import { error, json } from '@sveltejs/kit';
+import { cleanPalette } from '#lib/color.ts';
 import { cleanTags } from '#lib/tags.ts';
 import { insertPhoto } from '#lib/server/db.ts';
 import type { RequestHandler } from './$types';
@@ -29,11 +30,12 @@ export const POST: RequestHandler = async ({ request, locals }) => {
 		error(400, 'Invalid dimensions');
 	}
 
-	let tags;
+	let tags, palette;
 	try {
 		tags = cleanTags(JSON.parse(String(form.get('tags') ?? '[]')));
+		palette = cleanPalette(JSON.parse(String(form.get('palette') ?? 'null')));
 	} catch {
-		error(400, 'Invalid tags');
+		error(400, 'Invalid tags or palette');
 	}
 
 	const id = crypto.randomUUID();
@@ -48,7 +50,8 @@ export const POST: RequestHandler = async ({ request, locals }) => {
 		width,
 		height,
 		color: /^#[0-9a-f]{6}$/i.test(color) ? color : '#888888',
-		ext
+		ext,
+		palette
 	};
 	try {
 		await insertPhoto(photo, tags);

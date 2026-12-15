@@ -28,6 +28,8 @@ export interface Tag extends TagInput {
 export interface Photo {
 	id: string;
 	palette: Palette | null;
+	/** only visible to signed-in visitors */
+	private: boolean;
 	width: number;
 	height: number;
 	color: string;

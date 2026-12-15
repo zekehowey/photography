@@ -15,7 +15,7 @@ function safeNext(value: string | null): string {
 
 export const load: PageServerLoad = ({ locals, url }) => {
 	if (locals.authed) redirect(303, safeNext(url.searchParams.get('next')));
-	return { configured: passwordConfigured() };
+	return { configured: passwordConfigured(), next: safeNext(url.searchParams.get('next')) };
 };
 
 export const actions: Actions = {
@@ -28,7 +28,7 @@ export const actions: Actions = {
 			return fail(400, { message: 'Wrong password.' });
 		}
 		await createSession(cookies, url.protocol === 'https:');
-		redirect(303, safeNext(url.searchParams.get('next')));
+		redirect(303, safeNext(String(data.get('next') ?? '')));
 	},
 	logout: async ({ cookies }) => {
 		clearSession(cookies);

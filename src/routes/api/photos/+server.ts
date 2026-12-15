@@ -51,7 +51,8 @@ export const POST: RequestHandler = async ({ request, locals }) => {
 		height,
 		color: /^#[0-9a-f]{6}$/i.test(color) ? color : '#888888',
 		ext,
-		palette
+		palette,
+		private: form.get('private') === 'true'
 	};
 	try {
 		await insertPhoto(photo, tags);

@@ -5,8 +5,10 @@
 	import FilterBar from '#lib/components/FilterBar.svelte';
 	import Lightbox from '#lib/components/Lightbox.svelte';
 	import Masonry from '#lib/components/Masonry.svelte';
+	import { analyzePalette, colorSortKey, hasColor, isColor, type ColorId } from '#lib/color.ts';
 	import {
 		errorMessage,
+		imageUrl,
 		tagKey,
 		type Photo,
 		type Sort,
@@ -24,18 +26,28 @@
 	const active = new SvelteSet(
 		(page.url.searchParams.get('tags') ?? '').split(',').filter(Boolean)
 	);
+	const colorParam = page.url.searchParams.get('color');
+	let color: ColorId | null = $state(isColor(colorParam) ? colorParam : null);
 	let sort: Sort = $state('newest');
 	let seed = $state(Math.random());
 
-	let visible = $derived.by(() => {
-		const matches = photos.filter((p) => {
+	// Photos matching the tag filters (the colour swatches count against these).
+	let tagMatches = $derived(
+		photos.filter((p) => {
 			if (active.size === 0) return true;
 			const keys = new Set(p.tags.map(tagKey));
 			for (const key of active) if (!keys.has(key)) return false;
 			return true;
-		});
+		})
+	);
+
+	let visible = $derived.by(() => {
+		const matches = color ? tagMatches.filter((p) => hasColor(p.palette, color!)) : tagMatches;
 		if (sort === 'oldest') return matches.toReversed();
 		if (sort === 'shuffle') return shuffled(matches, seed);
+		if (sort === 'color') {
+			return matches.toSorted((a, b) => colorSortKey(a.palette) - colorSortKey(b.palette));
+		}
 		return matches;
 	});
 
@@ -53,6 +65,8 @@
 		const url = new URL(page.url.href);
 		if (active.size) url.searchParams.set('tags', [...active].join(','));
 		else url.searchParams.delete('tags');
+		if (color) url.searchParams.set('color', color);
+		else url.searchParams.delete('color');
 		goto(url, { state: page.state, shallow: true, replace: true });
 	}
 
@@ -64,7 +78,43 @@
 
 	function clear() {
 		active.clear();
+		color = null;
 		syncUrl();
+	}
+
+	function pickColor(next: ColorId | null) {
+		color = next;
+		syncUrl();
+	}
+
+	// Photos uploaded before colour analysis existed get analysed here, once,
+	// from their grid thumbnail (only when signed in, since it saves the result).
+	const attempted = new Set<string>();
+	$effect(() => {
+		if (!data.authed) return;
+		const missing = photos.filter((p) => !p.palette && !attempted.has(p.id));
+		if (!missing.length) return;
+		for (const p of missing) attempted.add(p.id);
+		backfillPalettes(missing);
+	});
+
+	async function backfillPalettes(list: Photo[]) {
+		for (const photo of list) {
+			try {
+				const img = new Image();
+				img.src = imageUrl(photo, 'thumb');
+				await img.decode();
+				const palette = analyzePalette(img);
+				const res = await fetch(`/api/photos/${photo.id}/palette`, {
+					method: 'PUT',
+					headers: { 'content-type': 'application/json' },
+					body: JSON.stringify(palette)
+				});
+				if (res.ok) photos = photos.map((p) => (p.id === photo.id ? { ...p, palette } : p));
+			} catch {
+				// try again on the next visit
+			}
+		}
 	}
 
 	function setSort(next: Sort) {
@@ -100,6 +150,7 @@
 
 	function filterFromViewer(key: string) {
 		active.clear();
+		color = null;
 		active.add(key);
 		history.back();
 		// wait for the popstate before writing the filter into the URL
@@ -125,7 +176,18 @@
 	}
 </script>
 
-<FilterBar {photos} {visible} {active} {sort} ontoggle={toggle} onclear={clear} onsort={setSort} />
+<FilterBar
+	{photos}
+	{visible}
+	{tagMatches}
+	{active}
+	{color}
+	{sort}
+	ontoggle={toggle}
+	oncolor={pickColor}
+	onclear={clear}
+	onsort={setSort}
+/>
 
 <section class="grid">
 	{#if photos.length === 0}

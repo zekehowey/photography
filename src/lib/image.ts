@@ -5,12 +5,15 @@
  *   thumb: up to 1000px on the long edge (grid)
  */
 
+import { analyzePalette, type Palette } from './color.ts';
+
 export interface PreparedImage {
 	large: Blob;
 	thumb: Blob;
 	width: number;
 	height: number;
 	color: string;
+	palette: Palette;
 }
 
 const LARGE = 2560;
@@ -70,7 +73,8 @@ export async function prepareImage(file: File): Promise<PreparedImage> {
 			thumb,
 			width: largeCanvas.width,
 			height: largeCanvas.height,
-			color: averageColor(bitmap)
+			color: averageColor(bitmap),
+			palette: analyzePalette(thumbCanvas)
 		};
 	} finally {
 		bitmap.close();

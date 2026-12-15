@@ -1,4 +1,5 @@
 import { env } from 'cloudflare:workers';
+import type { Palette } from '#lib/color.ts';
 import type { Category, Photo, Tag } from '#lib/tags.ts';
 
 interface PhotoRow {
@@ -8,6 +9,7 @@ interface PhotoRow {
 	color: string;
 	ext: string;
 	created_at: number;
+	palette: string | null;
 }
 
 interface PhotoTagRow {
@@ -41,6 +43,7 @@ export async function listPhotos(): Promise<Photo[]> {
 		color: row.color,
 		ext: row.ext,
 		createdAt: row.created_at,
+		palette: parsePalette(row.palette),
 		tags: byPhoto.get(row.id) ?? []
 	}));
 }
@@ -55,14 +58,38 @@ export async function listTags(): Promise<Tag[]> {
 	return results;
 }
 
+function parsePalette(json: string | null): Palette | null {
+	if (!json) return null;
+	try {
+		return JSON.parse(json) as Palette;
+	} catch {
+		return null;
+	}
+}
+
+export async function setPalette(id: string, palette: Palette): Promise<boolean> {
+	const { meta } = await env.DB.prepare('UPDATE photos SET palette = ? WHERE id = ?')
+		.bind(JSON.stringify(palette), id)
+		.run();
+	return meta.changes > 0;
+}
+
 export async function insertPhoto(
 	photo: Omit<Photo, 'tags' | 'createdAt'>,
 	tags: Tag[]
 ): Promise<void> {
 	await env.DB.batch([
 		env.DB.prepare(
-			'INSERT INTO photos (id, width, height, color, ext, created_at) VALUES (?, ?, ?, ?, ?, ?)'
-		).bind(photo.id, photo.width, photo.height, photo.color, photo.ext, Date.now()),
+			'INSERT INTO photos (id, width, height, color, ext, created_at, palette) VALUES (?, ?, ?, ?, ?, ?, ?)'
+		).bind(
+			photo.id,
+			photo.width,
+			photo.height,
+			photo.color,
+			photo.ext,
+			Date.now(),
+			photo.palette ? JSON.stringify(photo.palette) : null
+		),
 		...tagStatements(photo.id, tags)
 	]);
 }

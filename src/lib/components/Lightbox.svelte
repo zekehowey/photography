@@ -119,7 +119,7 @@
 		<button class="nav next" onclick={() => onstep(1)} aria-label="Next photo">→</button>
 	</div>
 
-	<div class="meta">
+	<div class="meta" class:editing>
 		{#if editing}
 			<TagEditor bind:tags={draft} {suggestions} />
 			<div class="actions">
@@ -231,6 +231,10 @@
 		padding: 1rem var(--pad) 1.25rem;
 		max-height: 45vh;
 		overflow-y: auto;
+	}
+	.meta.editing {
+		overflow: visible;
+		max-height: none;
 	}
 	dl {
 		display: flex;

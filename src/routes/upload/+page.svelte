@@ -58,6 +58,7 @@
 				body.set('width', String(image.width));
 				body.set('height', String(image.height));
 				body.set('color', image.color);
+				body.set('palette', JSON.stringify(image.palette));
 				body.set('tags', JSON.stringify(tags));
 				const res = await fetch('/api/photos', { method: 'POST', body });
 				if (!res.ok) throw new Error(await errorMessage(res));
@@ -154,7 +155,10 @@
 	<section>
 		<h2 class="label">Tags for {items.length === 1 ? 'this photo' : 'these photos'}</h2>
 		<TagEditor bind:tags suggestions={data.tags} />
-		<p class="hint muted">Press Enter or comma to add. You can change tags per photo later.</p>
+		<p class="hint muted">
+			Start typing to pick an existing tag, or press Enter to add a new one. You can change tags per
+			photo later.
+		</p>
 	</section>
 
 	<div class="actions">

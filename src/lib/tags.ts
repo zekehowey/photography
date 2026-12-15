@@ -1,3 +1,5 @@
+import type { Palette } from './color.ts';
+
 /**
  * Tag categories. Every tag belongs to exactly one category, which keeps the
  * filter panel organised ("Film" vs "Camera") while the values stay free text.
@@ -25,6 +27,7 @@ export interface Tag extends TagInput {
 
 export interface Photo {
 	id: string;
+	palette: Palette | null;
 	width: number;
 	height: number;
 	color: string;
@@ -77,7 +80,7 @@ export function imageUrl(photo: Pick<Photo, 'id' | 'ext'>, size: 'thumb' | 'larg
 	return `/img/${photo.id}/${size}.${photo.ext}`;
 }
 
-export type Sort = 'newest' | 'oldest' | 'shuffle';
+export type Sort = 'newest' | 'oldest' | 'shuffle' | 'color';
 
 /** Pulls a readable message out of a failed API response. */
 export async function errorMessage(res: Response): Promise<string> {

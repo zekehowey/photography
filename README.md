@@ -34,7 +34,7 @@ The app creates its own tables on the first request (see
   and the Color sort arranges the grid as a spectrum. Photos uploaded before
   this existed are analysed automatically the next time you open the home page
   while signed in. Thresholds and families are in `src/lib/color.ts`.
-- **Sorting**: Newest, Oldest, Shuffle or Color. Tiles glide to their new positions
+- **Sorting**: Color (the default), Newest, Oldest or Shuffle. Tiles glide to their new positions
   whenever the filter or sort changes.
 - **Uploading** resizes photos in your browser before upload: a 2560px version
   for the viewer and a 1000px version for the grid, as WebP (or JPEG on older

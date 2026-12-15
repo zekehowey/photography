@@ -13,9 +13,8 @@ Built with SvelteKit and deployed entirely on Cloudflare:
 | Photos and tags  | D1 database `lookbook`                       |
 | Login throttling | Workers rate limiting                        |
 
-The D1 database and R2 bucket are created automatically on the first deploy, and
-the app creates its own tables on the first request. There are no IDs to copy
-around.
+The app creates its own tables on the first request (see
+`src/lib/server/schema.ts`).
 
 ## How it works
 
@@ -51,25 +50,21 @@ the production build in the real Workers runtime.
 
 ## Deploy
 
-One time, from your machine:
+Deploys are handled by Cloudflare Workers Builds, which is connected to this
+repo: every push to `main` builds and deploys the `lookbook` Worker. Build logs
+are in the Cloudflare dashboard under Workers & Pages → lookbook → Deployments.
+
+`.github/workflows/check.yml` type-checks and builds every pull request.
+
+To deploy by hand instead:
 
 ```bash
 npx cf auth login
 npm run deploy
-npx cf workers secrets update ADMIN_PASSWORD
 ```
 
-The last command asks for the password you'll use to sign in. Use something
-long. Changing it later signs out every session.
+To change the sign-in password (this signs out every session):
 
-### Deploy on every push to `main`
-
-`.github/workflows/deploy.yml` builds and checks every pull request and deploys
-every push to `main`. To turn on deploying, add two repository secrets in
-GitHub (Settings → Secrets and variables → Actions):
-
-- `CLOUDFLARE_ACCOUNT_ID`: your Cloudflare account ID
-- `CLOUDFLARE_API_TOKEN`: an API token with **Workers Scripts: Edit**,
-  **D1: Edit** and **Workers R2 Storage: Edit** permissions
-
-Until both are set, the workflow only builds and checks.
+```bash
+npx cf workers secrets update ADMIN_PASSWORD
+```

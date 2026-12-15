@@ -5,6 +5,7 @@
 	import FilterBar from '#lib/components/FilterBar.svelte';
 	import Lightbox from '#lib/components/Lightbox.svelte';
 	import Masonry from '#lib/components/Masonry.svelte';
+	import type { PreparedImage } from '#lib/image.ts';
 	import { analyzePalette, colorSortKey, hasColor, isColor, type ColorId } from '#lib/color.ts';
 	import {
 		errorMessage,
@@ -157,15 +158,36 @@
 		setTimeout(syncUrl, 0);
 	}
 
-	async function saveTags(photo: Photo, tags: TagInput[]) {
+	async function saveEdits(photo: Photo, tags: TagInput[], isPrivate: boolean) {
 		const res = await fetch(`/api/photos/${photo.id}`, {
 			method: 'PUT',
 			headers: { 'content-type': 'application/json' },
-			body: JSON.stringify({ tags })
+			body: JSON.stringify({ tags, private: isPrivate })
 		});
 		if (!res.ok) throw new Error(await errorMessage(res));
 		const saved = (await res.json()) as { tags: Tag[] };
-		photos = photos.map((p) => (p.id === photo.id ? { ...p, tags: saved.tags } : p));
+		photos = photos.map((p) =>
+			p.id === photo.id ? { ...p, tags: saved.tags, private: isPrivate } : p
+		);
+	}
+
+	/** Uploads re-cropped images for a photo; the grid and viewer pick them up via the new version. */
+	async function replaceImages(photo: Photo, image: PreparedImage) {
+		const ext = image.large.type === 'image/webp' ? 'webp' : 'jpg';
+		const body = new FormData();
+		body.set('large', image.large, `large.${ext}`);
+		body.set('thumb', image.thumb, `thumb.${ext}`);
+		body.set('width', String(image.width));
+		body.set('height', String(image.height));
+		body.set('color', image.color);
+		body.set('palette', JSON.stringify(image.palette));
+		const res = await fetch(`/api/photos/${photo.id}/image`, { method: 'PUT', body });
+		if (!res.ok) throw new Error(await errorMessage(res));
+		const updated = (await res.json()) as Pick<
+			Photo,
+			'width' | 'height' | 'color' | 'ext' | 'palette' | 'version'
+		>;
+		photos = photos.map((p) => (p.id === photo.id ? { ...p, ...updated } : p));
 	}
 
 	async function remove(photo: Photo) {
@@ -211,7 +233,8 @@
 		onclose={close}
 		onstep={step}
 		ontag={filterFromViewer}
-		onsave={(tags) => saveTags(photo, tags)}
+		onsave={(tags, isPrivate) => saveEdits(photo, tags, isPrivate)}
+		onreplace={(image) => replaceImages(photo, image)}
 		ondelete={() => remove(photo)}
 	/>
 {/if}

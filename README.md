@@ -40,6 +40,9 @@ The app creates its own tables on the first request (see
   for the viewer and a 1000px version for the grid, as WebP (or JPEG on older
   Safari). The original file is not stored. Each photo can be cropped first;
   **Auto-trim border** finds a plain frame or film rebate and removes it.
+- **Editing**: signed in, open a photo and choose **Edit** to change its tags,
+  crop it, make it private or public, or delete it. Cropping an existing photo
+  works from its stored 2560px version.
 - **Privacy**: anyone with the link can browse. Uploading and editing need the
   password, and so does seeing photos uploaded with **Make private** on. The
   home page has no links: go to `/upload` (or `/login`) to sign in.

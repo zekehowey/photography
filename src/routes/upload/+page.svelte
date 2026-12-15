@@ -4,6 +4,7 @@
 	import { goto } from '$app/navigation';
 	import Cropper from '#lib/components/Cropper.svelte';
 	import TagEditor from '#lib/components/TagEditor.svelte';
+	import Toggle from '#lib/components/Toggle.svelte';
 	import { cropPreview, FULL, isFull, prepareImage, type Crop } from '#lib/image.ts';
 	import { errorMessage, type TagInput } from '#lib/tags.ts';
 	import type { PageProps } from './$types';
@@ -189,14 +190,10 @@
 	</section>
 
 	<section>
-		<label class="toggle">
-			<input type="checkbox" role="switch" bind:checked={makePrivate} />
-			<span class="track" aria-hidden="true"><span class="knob"></span></span>
-			<span>
-				Make private
-				<span class="muted hint-inline">Only visible when you're signed in</span>
-			</span>
-		</label>
+		<Toggle bind:checked={makePrivate}>
+			Make private
+			<span class="muted hint-inline">Only visible when you're signed in</span>
+		</Toggle>
 	</section>
 
 	<div class="actions">
@@ -328,47 +325,6 @@
 		display: flex;
 		align-items: center;
 		gap: 1.25rem;
-	}
-	.toggle {
-		display: inline-flex;
-		align-items: center;
-		gap: 0.75rem;
-		cursor: pointer;
-		font-size: 0.875rem;
-	}
-	.toggle input {
-		position: absolute;
-		opacity: 0;
-		pointer-events: none;
-	}
-	.track {
-		position: relative;
-		width: 2.25rem;
-		height: 1.25rem;
-		border: 1px solid var(--fg);
-		transition: background 150ms;
-	}
-	.knob {
-		position: absolute;
-		top: 2px;
-		left: 2px;
-		width: calc(1.25rem - 6px);
-		height: calc(1.25rem - 6px);
-		background: var(--fg);
-		transition:
-			transform 200ms var(--ease),
-			background 150ms;
-	}
-	.toggle input:checked + .track {
-		background: var(--fg);
-	}
-	.toggle input:checked + .track .knob {
-		background: var(--bg);
-		transform: translateX(1rem);
-	}
-	.toggle input:focus-visible + .track {
-		outline: 2px solid var(--fg);
-		outline-offset: 2px;
 	}
 	.hint-inline {
 		margin-left: 0.5rem;

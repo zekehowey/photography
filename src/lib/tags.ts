@@ -30,6 +30,8 @@ export interface Photo {
 	palette: Palette | null;
 	/** only visible to signed-in visitors */
 	private: boolean;
+	/** goes up each time the images are replaced, to bust browser caches */
+	version: number;
 	width: number;
 	height: number;
 	color: string;
@@ -114,8 +116,12 @@ export function cleanTags(input: unknown): Tag[] {
 	return tags;
 }
 
-export function imageUrl(photo: Pick<Photo, 'id' | 'ext'>, size: 'thumb' | 'large'): string {
-	return `/img/${photo.id}/${size}.${photo.ext}`;
+export function imageUrl(
+	photo: Pick<Photo, 'id' | 'ext' | 'version'>,
+	size: 'thumb' | 'large'
+): string {
+	const url = `/img/${photo.id}/${size}.${photo.ext}`;
+	return photo.version ? `${url}?v=${photo.version}` : url;
 }
 
 export type Sort = 'newest' | 'oldest' | 'shuffle' | 'color';

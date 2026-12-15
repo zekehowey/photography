@@ -1,0 +1,91 @@
+/**
+ * Tag categories. Every tag belongs to exactly one category, which keeps the
+ * filter panel organised ("Film" vs "Camera") while the values stay free text.
+ * Add or reorder categories here; nothing else needs to change.
+ */
+export const CATEGORIES = [
+	{ id: 'subject', label: 'Subject', placeholder: 'sunset, portrait, street…' },
+	{ id: 'film', label: 'Film', placeholder: 'Portra 400, HP5…' },
+	{ id: 'camera', label: 'Camera', placeholder: 'Sony A7IV, Nikon FM2…' },
+	{ id: 'lens', label: 'Lens', placeholder: '50mm f/1.8…' },
+	{ id: 'medium', label: 'Medium', placeholder: 'analog, digital…' },
+	{ id: 'photographer', label: 'Photographer', placeholder: 'who shot it' }
+] as const;
+
+export type Category = (typeof CATEGORIES)[number]['id'];
+
+export interface TagInput {
+	category: Category;
+	name: string;
+}
+
+export interface Tag extends TagInput {
+	slug: string;
+}
+
+export interface Photo {
+	id: string;
+	width: number;
+	height: number;
+	color: string;
+	ext: string;
+	createdAt: number;
+	tags: Tag[];
+}
+
+const CATEGORY_IDS = new Set<string>(CATEGORIES.map((c) => c.id));
+
+export function isCategory(value: unknown): value is Category {
+	return typeof value === 'string' && CATEGORY_IDS.has(value);
+}
+
+export function slugify(name: string): string {
+	return name
+		.normalize('NFKD')
+		.replace(/[̀-ͯ]/g, '')
+		.toLowerCase()
+		.replace(/[^a-z0-9]+/g, '-')
+		.replace(/^-+|-+$/g, '');
+}
+
+/** The key used for a tag in filters and the URL, e.g. `film:portra-400`. */
+export function tagKey(tag: { category: string; slug: string }): string {
+	return `${tag.category}:${tag.slug}`;
+}
+
+/** Validates and de-duplicates tags coming from a client. */
+export function cleanTags(input: unknown): Tag[] {
+	if (!Array.isArray(input)) return [];
+	const seen = new Set<string>();
+	const tags: Tag[] = [];
+	for (const raw of input.slice(0, 50)) {
+		if (!raw || typeof raw !== 'object') continue;
+		const { category, name } = raw as Record<string, unknown>;
+		if (!isCategory(category) || typeof name !== 'string') continue;
+		const trimmed = name.trim().replace(/\s+/g, ' ').slice(0, 60);
+		const slug = slugify(trimmed);
+		if (!slug) continue;
+		const key = tagKey({ category, slug });
+		if (seen.has(key)) continue;
+		seen.add(key);
+		tags.push({ category, name: trimmed, slug });
+	}
+	return tags;
+}
+
+export function imageUrl(photo: Pick<Photo, 'id' | 'ext'>, size: 'thumb' | 'large'): string {
+	return `/img/${photo.id}/${size}.${photo.ext}`;
+}
+
+export type Sort = 'newest' | 'oldest' | 'shuffle';
+
+/** Pulls a readable message out of a failed API response. */
+export async function errorMessage(res: Response): Promise<string> {
+	try {
+		const body = (await res.json()) as { message?: string };
+		if (body.message) return body.message;
+	} catch {
+		// not JSON
+	}
+	return `Request failed (${res.status})`;
+}

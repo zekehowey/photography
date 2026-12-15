@@ -1,0 +1,114 @@
+import { env } from 'cloudflare:workers';
+import type { Category, Photo, Tag } from '#lib/tags.ts';
+
+interface PhotoRow {
+	id: string;
+	width: number;
+	height: number;
+	color: string;
+	ext: string;
+	created_at: number;
+}
+
+interface PhotoTagRow {
+	photo_id: string;
+	category: Category;
+	name: string;
+	slug: string;
+}
+
+export async function listPhotos(): Promise<Photo[]> {
+	const [photos, tags] = await env.DB.batch<PhotoRow | PhotoTagRow>([
+		env.DB.prepare('SELECT * FROM photos ORDER BY created_at DESC'),
+		env.DB.prepare(
+			`SELECT pt.photo_id, t.category, t.name, t.slug
+			 FROM photo_tags pt JOIN tags t ON t.id = pt.tag_id
+			 ORDER BY t.name COLLATE NOCASE`
+		)
+	]);
+
+	const byPhoto = new Map<string, Tag[]>();
+	for (const row of tags.results as PhotoTagRow[]) {
+		const list = byPhoto.get(row.photo_id) ?? [];
+		list.push({ category: row.category, name: row.name, slug: row.slug });
+		byPhoto.set(row.photo_id, list);
+	}
+
+	return (photos.results as PhotoRow[]).map((row) => ({
+		id: row.id,
+		width: row.width,
+		height: row.height,
+		color: row.color,
+		ext: row.ext,
+		createdAt: row.created_at,
+		tags: byPhoto.get(row.id) ?? []
+	}));
+}
+
+/** Every tag in use, for autocomplete. */
+export async function listTags(): Promise<Tag[]> {
+	const { results } = await env.DB.prepare(
+		`SELECT category, name, slug FROM tags
+		 WHERE id IN (SELECT tag_id FROM photo_tags)
+		 ORDER BY name COLLATE NOCASE`
+	).all<Tag>();
+	return results;
+}
+
+export async function insertPhoto(
+	photo: Omit<Photo, 'tags' | 'createdAt'>,
+	tags: Tag[]
+): Promise<void> {
+	await env.DB.batch([
+		env.DB.prepare(
+			'INSERT INTO photos (id, width, height, color, ext, created_at) VALUES (?, ?, ?, ?, ?, ?)'
+		).bind(photo.id, photo.width, photo.height, photo.color, photo.ext, Date.now()),
+		...tagStatements(photo.id, tags)
+	]);
+}
+
+/** Replaces a photo's tags and returns them as stored, or null if the photo doesn't exist. */
+export async function setPhotoTags(id: string, tags: Tag[]): Promise<Tag[] | null> {
+	const exists = await env.DB.prepare('SELECT 1 FROM photos WHERE id = ?').bind(id).first();
+	if (!exists) return null;
+	const results = await env.DB.batch<Tag>([
+		env.DB.prepare('DELETE FROM photo_tags WHERE photo_id = ?').bind(id),
+		...tagStatements(id, tags),
+		deleteUnusedTags(),
+		env.DB.prepare(
+			`SELECT t.category, t.name, t.slug FROM photo_tags pt JOIN tags t ON t.id = pt.tag_id
+			 WHERE pt.photo_id = ? ORDER BY t.name COLLATE NOCASE`
+		).bind(id)
+	]);
+	return results.at(-1)!.results;
+}
+
+export async function deletePhoto(id: string): Promise<{ ext: string } | null> {
+	const row = await env.DB.prepare('SELECT ext FROM photos WHERE id = ?')
+		.bind(id)
+		.first<{ ext: string }>();
+	if (!row) return null;
+	await env.DB.batch([
+		env.DB.prepare('DELETE FROM photo_tags WHERE photo_id = ?').bind(id),
+		env.DB.prepare('DELETE FROM photos WHERE id = ?').bind(id),
+		deleteUnusedTags()
+	]);
+	return row;
+}
+
+function tagStatements(photoId: string, tags: Tag[]): D1PreparedStatement[] {
+	return tags.flatMap((tag) => [
+		// The first spelling of a tag wins ("Portra 400" vs "portra 400").
+		env.DB.prepare(
+			'INSERT INTO tags (category, name, slug) VALUES (?, ?, ?) ON CONFLICT (category, slug) DO NOTHING'
+		).bind(tag.category, tag.name, tag.slug),
+		env.DB.prepare(
+			`INSERT OR IGNORE INTO photo_tags (photo_id, tag_id)
+			 SELECT ?, id FROM tags WHERE category = ? AND slug = ?`
+		).bind(photoId, tag.category, tag.slug)
+	]);
+}
+
+function deleteUnusedTags(): D1PreparedStatement {
+	return env.DB.prepare('DELETE FROM tags WHERE id NOT IN (SELECT tag_id FROM photo_tags)');
+}

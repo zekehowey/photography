@@ -69,7 +69,7 @@ function averageColor(source: HTMLCanvasElement): string {
 	return '#' + [r, g, b].map((v) => v.toString(16).padStart(2, '0')).join('');
 }
 
-async function load(file: File): Promise<ImageBitmap> {
+async function load(file: Blob): Promise<ImageBitmap> {
 	try {
 		return await createImageBitmap(file, { imageOrientation: 'from-image' });
 	} catch {
@@ -77,7 +77,7 @@ async function load(file: File): Promise<ImageBitmap> {
 	}
 }
 
-export async function prepareImage(file: File, crop: Crop = FULL): Promise<PreparedImage> {
+export async function prepareImage(file: Blob, crop: Crop = FULL): Promise<PreparedImage> {
 	const bitmap = await load(file);
 	try {
 		const largeCanvas = draw(bitmap, crop, LARGE);
@@ -107,7 +107,7 @@ export async function prepareImage(file: File, crop: Crop = FULL): Promise<Prepa
 }
 
 /** A small preview of the cropped image, for the upload list. */
-export async function cropPreview(file: File, crop: Crop): Promise<string> {
+export async function cropPreview(file: Blob, crop: Crop): Promise<string> {
 	const bitmap = await load(file);
 	try {
 		const canvas = draw(bitmap, crop, 480);
@@ -122,7 +122,7 @@ export async function cropPreview(file: File, crop: Crop): Promise<string> {
  * walking in from each edge while the rows/columns stay close to the edge's
  * colour. Returns the crop that removes it, or the full image if there's none.
  */
-export async function detectBorder(file: File): Promise<Crop> {
+export async function detectBorder(file: Blob): Promise<Crop> {
 	const bitmap = await load(file);
 	const canvas = draw(bitmap, FULL, 600);
 	bitmap.close();

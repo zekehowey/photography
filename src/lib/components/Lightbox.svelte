@@ -1,7 +1,10 @@
 <script lang="ts">
 	import { fade } from 'svelte/transition';
 	import { CATEGORIES, imageUrl, tagKey, type Photo, type Tag, type TagInput } from '#lib/tags.ts';
+	import { prepareImage, type Crop, type PreparedImage } from '#lib/image.ts';
+	import Cropper from './Cropper.svelte';
 	import TagEditor from './TagEditor.svelte';
+	import Toggle from './Toggle.svelte';
 
 	let {
 		photo,
@@ -13,6 +16,7 @@
 		onstep,
 		ontag,
 		onsave,
+		onreplace,
 		ondelete
 	}: {
 		photo: Photo;
@@ -23,13 +27,18 @@
 		onclose: () => void;
 		onstep: (delta: number) => void;
 		ontag: (key: string) => void;
-		onsave: (tags: TagInput[]) => Promise<void>;
+		onsave: (tags: TagInput[], isPrivate: boolean) => Promise<void>;
+		onreplace: (image: PreparedImage) => Promise<void>;
 		ondelete: () => Promise<void>;
 	} = $props();
 
 	let editing = $state(false);
 	let busy = $state(false);
 	let draft: TagInput[] = $state([]);
+	let draftPrivate = $state(false);
+	let busyLabel = $state('');
+	/** the stored large image, loaded for the crop editor */
+	let cropSource: { blob: Blob; url: string } | null = $state(null);
 	let errorMessage = $state('');
 
 	let grouped = $derived(
@@ -38,16 +47,44 @@
 		)
 	);
 
-	// Leave edit mode when moving to another photo.
+	// Leave edit mode when moving to another photo (not when this one updates,
+	// e.g. after a crop, which would throw away unsaved tag edits).
+	let photoId = $derived(photo.id);
 	$effect(() => {
-		void photo.id;
+		void photoId;
 		editing = false;
 		errorMessage = '';
 	});
 
 	function startEdit() {
 		draft = photo.tags.map(({ category, name }) => ({ category, name }));
+		draftPrivate = photo.private;
 		editing = true;
+	}
+
+	async function openCropper() {
+		busyLabel = 'Loading…';
+		await run(async () => {
+			const res = await fetch(imageUrl(photo, 'large'));
+			if (!res.ok) throw new Error('Couldn’t load the image');
+			const blob = await res.blob();
+			cropSource = { blob, url: URL.createObjectURL(blob) };
+		});
+		busyLabel = '';
+	}
+
+	function closeCropper() {
+		if (cropSource) URL.revokeObjectURL(cropSource.url);
+		cropSource = null;
+	}
+
+	async function applyCrop(crop: Crop) {
+		const source = cropSource!.blob;
+		closeCropper();
+		busyLabel = 'Saving crop…';
+		// cropped from the stored 2560px image, then re-saved at the same sizes
+		await run(async () => onreplace(await prepareImage(source, crop)));
+		busyLabel = '';
 	}
 
 	async function run(action: () => Promise<void>) {
@@ -63,6 +100,7 @@
 	}
 
 	function onkeydown(e: KeyboardEvent) {
+		if (cropSource) return; // the crop editor handles its own keys
 		if (editing) {
 			if (e.key === 'Escape') editing = false;
 			return;
@@ -128,13 +166,16 @@
 					disabled={busy}
 					onclick={() =>
 						run(async () => {
-							await onsave(draft);
+							await onsave(draft, draftPrivate);
 							editing = false;
 						})}
 				>
 					Save
 				</button>
 				<button class="button" disabled={busy} onclick={() => (editing = false)}>Cancel</button>
+				<button class="button" disabled={busy} onclick={openCropper}>Crop</button>
+				<Toggle bind:checked={draftPrivate} disabled={busy}>Private</Toggle>
+				{#if busyLabel}<span class="muted busy">{busyLabel}</span>{/if}
 				<span class="spacer"></span>
 				<button
 					class="button danger"
@@ -161,7 +202,7 @@
 			</dl>
 			{#if authed}
 				<div class="owner">
-					<button class="link" onclick={startEdit}>Edit tags</button>
+					<button class="link" onclick={startEdit}>Edit</button>
 					{#if photo.private}<span class="label">Private</span>{/if}
 				</div>
 			{/if}
@@ -169,6 +210,16 @@
 		{#if errorMessage}<p class="error">{errorMessage}</p>{/if}
 	</div>
 </div>
+
+{#if cropSource}
+	<Cropper
+		file={cropSource.blob}
+		src={cropSource.url}
+		crop={{ x: 0, y: 0, w: 1, h: 1 }}
+		onapply={applyCrop}
+		onclose={closeCropper}
+	/>
+{/if}
 
 <style>
 	.lightbox {
@@ -270,11 +321,16 @@
 	}
 	.actions {
 		display: flex;
-		gap: 0.5rem;
+		flex-wrap: wrap;
+		align-items: center;
+		gap: 0.5rem 1rem;
 		margin-top: 1rem;
 	}
 	.spacer {
 		flex: 1;
+	}
+	.busy {
+		font-size: 0.8125rem;
 	}
 	.error {
 		color: var(--danger);

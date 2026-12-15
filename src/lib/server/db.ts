@@ -11,6 +11,7 @@ interface PhotoRow {
 	created_at: number;
 	palette: string | null;
 	private: number;
+	version: number;
 }
 
 interface PhotoTagRow {
@@ -55,6 +56,7 @@ export async function listPhotos(includePrivate: boolean): Promise<Photo[]> {
 		createdAt: row.created_at,
 		palette: parsePalette(row.palette),
 		private: row.private === 1,
+		version: row.version,
 		tags: byPhoto.get(row.id) ?? []
 	}));
 }
@@ -90,6 +92,40 @@ export async function isPhotoPublic(id: string): Promise<boolean> {
 	return row?.private === 0;
 }
 
+export async function getPhotoExt(id: string): Promise<string | null> {
+	const row = await env.DB.prepare('SELECT ext FROM photos WHERE id = ?')
+		.bind(id)
+		.first<{ ext: string }>();
+	return row?.ext ?? null;
+}
+
+/** Records a photo's replaced images and returns its new version. */
+export async function replaceImage(
+	id: string,
+	image: Pick<Photo, 'width' | 'height' | 'color' | 'ext' | 'palette'>
+): Promise<number> {
+	const row = await env.DB.prepare(
+		`UPDATE photos SET width = ?, height = ?, color = ?, ext = ?, palette = ?, version = version + 1
+		 WHERE id = ? RETURNING version`
+	)
+		.bind(
+			image.width,
+			image.height,
+			image.color,
+			image.ext,
+			image.palette ? JSON.stringify(image.palette) : null,
+			id
+		)
+		.first<{ version: number }>();
+	return row?.version ?? 0;
+}
+
+export async function setPrivate(id: string, isPrivate: boolean): Promise<void> {
+	await env.DB.prepare('UPDATE photos SET private = ? WHERE id = ?')
+		.bind(isPrivate ? 1 : 0, id)
+		.run();
+}
+
 export async function setPalette(id: string, palette: Palette): Promise<boolean> {
 	const { meta } = await env.DB.prepare('UPDATE photos SET palette = ? WHERE id = ?')
 		.bind(JSON.stringify(palette), id)
@@ -98,12 +134,12 @@ export async function setPalette(id: string, palette: Palette): Promise<boolean>
 }
 
 export async function insertPhoto(
-	photo: Omit<Photo, 'tags' | 'createdAt'>,
+	photo: Omit<Photo, 'tags' | 'createdAt' | 'version'>,
 	tags: Tag[]
 ): Promise<void> {
 	await env.DB.batch([
 		env.DB.prepare(
-			'INSERT INTO photos (id, width, height, color, ext, created_at, palette, private) VALUES (?, ?, ?, ?, ?, ?, ?, ?)'
+			'INSERT INTO photos (id, width, height, color, ext, created_at, palette, private, version) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0)'
 		).bind(
 			photo.id,
 			photo.width,

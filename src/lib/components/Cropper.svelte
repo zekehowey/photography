@@ -10,7 +10,7 @@
 		onapply,
 		onclose
 	}: {
-		file: File;
+		file: Blob;
 		src: string;
 		crop: Crop;
 		onapply: (crop: Crop) => void;

@@ -1,0 +1,281 @@
+<script lang="ts">
+	import { fade } from 'svelte/transition';
+	import { CATEGORIES, imageUrl, tagKey, type Photo, type Tag, type TagInput } from '#lib/tags.ts';
+	import TagEditor from './TagEditor.svelte';
+
+	let {
+		photo,
+		index,
+		total,
+		authed,
+		suggestions,
+		onclose,
+		onstep,
+		ontag,
+		onsave,
+		ondelete
+	}: {
+		photo: Photo;
+		index: number;
+		total: number;
+		authed: boolean;
+		suggestions: Tag[];
+		onclose: () => void;
+		onstep: (delta: number) => void;
+		ontag: (key: string) => void;
+		onsave: (tags: TagInput[]) => Promise<void>;
+		ondelete: () => Promise<void>;
+	} = $props();
+
+	let editing = $state(false);
+	let busy = $state(false);
+	let draft: TagInput[] = $state([]);
+	let errorMessage = $state('');
+
+	let grouped = $derived(
+		CATEGORIES.map((c) => ({ ...c, tags: photo.tags.filter((t) => t.category === c.id) })).filter(
+			(g) => g.tags.length
+		)
+	);
+
+	// Leave edit mode when moving to another photo.
+	$effect(() => {
+		void photo.id;
+		editing = false;
+		errorMessage = '';
+	});
+
+	function startEdit() {
+		draft = photo.tags.map(({ category, name }) => ({ category, name }));
+		editing = true;
+	}
+
+	async function run(action: () => Promise<void>) {
+		busy = true;
+		errorMessage = '';
+		try {
+			await action();
+		} catch (e) {
+			errorMessage = e instanceof Error ? e.message : 'Something went wrong';
+		} finally {
+			busy = false;
+		}
+	}
+
+	function onkeydown(e: KeyboardEvent) {
+		if (editing) {
+			if (e.key === 'Escape') editing = false;
+			return;
+		}
+		if (e.key === 'Escape') onclose();
+		else if (e.key === 'ArrowRight') onstep(1);
+		else if (e.key === 'ArrowLeft') onstep(-1);
+	}
+
+	// Swipe left/right on touch screens.
+	let touchX: number | null = null;
+	function ontouchstart(e: TouchEvent) {
+		touchX = e.touches[0].clientX;
+	}
+	function ontouchend(e: TouchEvent) {
+		if (touchX === null || editing) return;
+		const dx = e.changedTouches[0].clientX - touchX;
+		touchX = null;
+		if (Math.abs(dx) > 50) onstep(dx < 0 ? 1 : -1);
+	}
+</script>
+
+<svelte:window {onkeydown} />
+
+<div
+	class="lightbox"
+	role="dialog"
+	aria-modal="true"
+	aria-label="Photo viewer"
+	tabindex="-1"
+	transition:fade={{ duration: 200 }}
+	{ontouchstart}
+	{ontouchend}
+>
+	<div class="top">
+		<span class="count">{index + 1} / {total}</span>
+		<button class="link" onclick={onclose}>Close</button>
+	</div>
+
+	<div class="stage">
+		<button class="nav prev" onclick={() => onstep(-1)} aria-label="Previous photo">←</button>
+		<div class="frame">
+			{#key photo.id}
+				<img
+					src={imageUrl(photo, 'large')}
+					alt={photo.tags.map((t) => t.name).join(', ')}
+					width={photo.width}
+					height={photo.height}
+					style:background-color={photo.color}
+					in:fade={{ duration: 250 }}
+				/>
+			{/key}
+		</div>
+		<button class="nav next" onclick={() => onstep(1)} aria-label="Next photo">→</button>
+	</div>
+
+	<div class="meta">
+		{#if editing}
+			<TagEditor bind:tags={draft} {suggestions} />
+			<div class="actions">
+				<button
+					class="button primary"
+					disabled={busy}
+					onclick={() =>
+						run(async () => {
+							await onsave(draft);
+							editing = false;
+						})}
+				>
+					Save
+				</button>
+				<button class="button" disabled={busy} onclick={() => (editing = false)}>Cancel</button>
+				<span class="spacer"></span>
+				<button
+					class="button danger"
+					disabled={busy}
+					onclick={() => {
+						if (confirm('Delete this photo? This can’t be undone.')) run(ondelete);
+					}}
+				>
+					Delete
+				</button>
+			</div>
+		{:else}
+			<dl>
+				{#each grouped as group (group.id)}
+					<div>
+						<dt class="label">{group.label}</dt>
+						<dd>
+							{#each group.tags as tag (tag.slug)}
+								<button class="tag" onclick={() => ontag(tagKey(tag))}>{tag.name}</button>
+							{/each}
+						</dd>
+					</div>
+				{/each}
+			</dl>
+			{#if authed}
+				<button class="link edit" onclick={startEdit}>Edit tags</button>
+			{/if}
+		{/if}
+		{#if errorMessage}<p class="error">{errorMessage}</p>{/if}
+	</div>
+</div>
+
+<style>
+	.lightbox {
+		position: fixed;
+		inset: 0;
+		z-index: 50;
+		display: grid;
+		grid-template-rows: auto minmax(0, 1fr) auto;
+		background: var(--bg);
+	}
+	.top {
+		display: flex;
+		justify-content: space-between;
+		align-items: center;
+		height: 2.75rem;
+		padding: 0 var(--pad);
+	}
+	.count {
+		font-size: 0.75rem;
+		color: var(--muted);
+		font-variant-numeric: tabular-nums;
+	}
+	.stage {
+		position: relative;
+		min-height: 0;
+	}
+	.frame {
+		position: absolute;
+		inset: 0 3.5rem;
+	}
+	/* centred and scaled down to fit, whatever the aspect ratio */
+	.frame img {
+		position: absolute;
+		inset: 0;
+		margin: auto;
+		max-width: 100%;
+		max-height: 100%;
+		width: auto;
+		height: auto;
+	}
+	.nav {
+		position: absolute;
+		top: 0;
+		bottom: 0;
+		width: 3.5rem;
+		border: 0;
+		background: none;
+		font-size: 1.25rem;
+		cursor: pointer;
+		color: var(--muted);
+		transition: color 150ms;
+	}
+	.nav:hover {
+		color: var(--fg);
+	}
+	.prev {
+		left: 0;
+	}
+	.next {
+		right: 0;
+	}
+	.meta {
+		padding: 1rem var(--pad) 1.25rem;
+		max-height: 45vh;
+		overflow-y: auto;
+	}
+	dl {
+		display: flex;
+		flex-wrap: wrap;
+		gap: 0.75rem 2rem;
+		margin: 0;
+	}
+	dd {
+		display: flex;
+		flex-wrap: wrap;
+		gap: 0.25rem 0.75rem;
+		margin: 0.25rem 0 0;
+	}
+	.tag {
+		border: 0;
+		padding: 0;
+		background: none;
+		cursor: pointer;
+		border-bottom: 1px solid transparent;
+		transition: border-color 150ms;
+	}
+	.tag:hover {
+		border-bottom-color: var(--fg);
+	}
+	.edit {
+		margin-top: 1rem;
+	}
+	.actions {
+		display: flex;
+		gap: 0.5rem;
+		margin-top: 1rem;
+	}
+	.spacer {
+		flex: 1;
+	}
+	.error {
+		color: var(--danger);
+		font-size: 0.8125rem;
+	}
+	@media (max-width: 640px) {
+		.frame {
+			inset: 0;
+		}
+		.nav {
+			display: none;
+		}
+	}
+</style>

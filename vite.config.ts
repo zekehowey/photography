@@ -10,7 +10,11 @@ export default defineConfig({
 				runes: ({ filename }) =>
 					filename.split(/[/\\]/).includes('node_modules') ? undefined : true
 			},
-			adapter: adapter()
+			adapter: adapter(),
+			csrf: {
+				// the Lookbook browser extension uploads photos from its side panel
+				trustedOrigins: ['chrome-extension://ogjlfjgphhhpjoefmgjlocdmipogdbeb']
+			}
 		})
 	]
 });

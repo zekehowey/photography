@@ -43,8 +43,12 @@ The app creates its own tables on the first request (see
   **Auto-trim border** finds a plain frame or film rebate and removes it.
 - **Browser extension**: the
   [Lookbook extension](https://github.com/zekehowey/photography_extension)
-  collects images from any site and opens `/upload` with them already in the
-  list. Each photo keeps the page it came from, shown as a "via …" link in the
+  collects images from any site into a side panel where they can be cropped,
+  tagged and uploaded without leaving the page (or handed to `/upload`). It
+  signs in through `POST /api/session` (password → 30-day token, sent as
+  `Authorization: Bearer`), reads tags from `GET /api/tags`, and uploads to
+  `POST /api/photos`, which trusts the extension's fixed origin
+  (`csrf.trustedOrigins` in `vite.config.ts`). Each photo keeps the page it came from, shown as a "via …" link in the
   viewer.
 - **Bulk editing**: signed in, choose **Select** in the filter bar, click
   photos (or **Select all** after filtering), then **Edit** to add tags to all

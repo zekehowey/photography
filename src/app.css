@@ -29,6 +29,8 @@
 }
 
 html {
+	/* keep the scrollbar's space when the photo viewer locks scrolling, so the grid doesn't shift */
+	scrollbar-gutter: stable;
 	background: var(--bg);
 	color: var(--fg);
 	font-family:

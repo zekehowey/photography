@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { onMount, untrack } from 'svelte';
 	import { fade } from 'svelte/transition';
 	import { CATEGORIES, imageUrl, tagKey, type Photo, type Tag, type TagInput } from '#lib/tags.ts';
 	import { prepareImage, type Crop, type PreparedImage } from '#lib/image.ts';
@@ -8,6 +9,8 @@
 
 	let {
 		photo,
+		prev,
+		next,
 		index,
 		total,
 		authed,
@@ -20,12 +23,15 @@
 		ondelete
 	}: {
 		photo: Photo;
+		/** the neighbours, shown beside the photo while swiping */
+		prev?: Photo;
+		next?: Photo;
 		index: number;
 		total: number;
 		authed: boolean;
 		suggestions: Tag[];
 		onclose: () => void;
-		onstep: (delta: number) => void;
+		onstep: (delta: number) => unknown;
 		ontag: (key: string) => void;
 		onsave: (tags: TagInput[], isPrivate: boolean) => Promise<void>;
 		onreplace: (image: PreparedImage) => Promise<void>;
@@ -114,20 +120,141 @@
 			return;
 		}
 		if (e.key === 'Escape') onclose();
-		else if (e.key === 'ArrowRight') onstep(1);
-		else if (e.key === 'ArrowLeft') onstep(-1);
+		else if (e.key === 'ArrowRight') go(1);
+		else if (e.key === 'ArrowLeft') go(-1);
 	}
 
-	// Swipe left/right on touch screens.
-	let touchX: number | null = null;
-	function ontouchstart(e: TouchEvent) {
-		touchX = e.touches[0].clientX;
+	// ---- no scrolling the page behind the viewer ----
+
+	onMount(() => {
+		const html = document.documentElement;
+		const before = html.style.overflow;
+		html.style.overflow = 'hidden';
+		return () => {
+			html.style.overflow = before;
+		};
+	});
+
+	// ---- swiping ----
+	// The previous, current and next photos sit side by side on a track. Dragging
+	// moves the track with the finger; letting go either slides on to the
+	// neighbour or springs back. Arrows and keys use the same slide.
+
+	const GAP = 24; // px between photos on the track
+	const SLIDE_MS = 300;
+
+	let width = $state(0);
+	let dx = $state(0); // how far the track is dragged or slid, in px
+	let animating = $state(false); // whether dx changes are animated
+	let pendingStep = false; // a slide finished and the photo is about to change
+	let settleTimer: ReturnType<typeof setTimeout> | undefined;
+
+	interface Pane {
+		photo: Photo;
+		offset: -1 | 0 | 1;
+		key: string;
 	}
-	function ontouchend(e: TouchEvent) {
-		if (touchX === null || editing) return;
-		const dx = e.changedTouches[0].clientX - touchX;
-		touchX = null;
-		if (Math.abs(dx) > 50) onstep(dx < 0 ? 1 : -1);
+
+	// Keyed by photo, so after a slide the neighbour's element (and its loaded
+	// image) simply becomes the current one.
+	let panes: Pane[] = $derived.by(() => {
+		if (total <= 1 || !prev || !next) return [{ photo, offset: 0, key: photo.id }];
+		const same = prev.id === next.id; // only two photos
+		return [
+			{ photo: prev, offset: -1, key: same ? `${prev.id}:prev` : prev.id },
+			{ photo, offset: 0, key: photo.id },
+			{ photo: next, offset: 1, key: same ? `${next.id}:next` : next.id }
+		];
+	});
+
+	// When the photo changes after a slide, put the track back in the same
+	// render, so the photo that slid in stays exactly where it is.
+	$effect.pre(() => {
+		void photo.id;
+		untrack(() => {
+			if (!pendingStep) return;
+			pendingStep = false;
+			animating = false;
+			dx = 0;
+		});
+	});
+
+	function settle(to: number, then?: () => void) {
+		clearTimeout(settleTimer);
+		animating = true;
+		dx = to;
+		settleTimer = setTimeout(() => {
+			if (then) then();
+			else animating = false;
+		}, SLIDE_MS);
+	}
+
+	/** Slides to the next (1) or previous (-1) photo. */
+	function go(direction: 1 | -1) {
+		if (total <= 1 || pendingStep) return;
+		settle(-direction * (width + GAP), () => {
+			pendingStep = true;
+			onstep(direction);
+		});
+	}
+
+	interface Drag {
+		id: number;
+		x: number;
+		y: number;
+		/** null until the gesture is clearly sideways (or not) */
+		sideways: boolean | null;
+		lastX: number;
+		lastT: number;
+		velocity: number; // px per ms
+	}
+	let drag: Drag | null = null;
+
+	function onpointerdown(e: PointerEvent) {
+		if (editing || pendingStep || e.button !== 0) return;
+		if ((e.target as Element).closest('button')) return;
+		clearTimeout(settleTimer);
+		animating = false;
+		drag = {
+			id: e.pointerId,
+			x: e.clientX - dx, // pick up where a spring-back left off
+			y: e.clientY,
+			sideways: null,
+			lastX: e.clientX,
+			lastT: e.timeStamp,
+			velocity: 0
+		};
+	}
+
+	function onpointermove(e: PointerEvent) {
+		if (!drag || e.pointerId !== drag.id) return;
+		const mx = e.clientX - drag.x;
+		const my = e.clientY - drag.y;
+		if (drag.sideways === null) {
+			if (Math.abs(mx) < 6 && Math.abs(my) < 6) return;
+			drag.sideways = Math.abs(mx) > Math.abs(my);
+			if (drag.sideways) (e.currentTarget as Element).setPointerCapture(e.pointerId);
+		}
+		if (!drag.sideways) return;
+		const dt = e.timeStamp - drag.lastT;
+		if (dt > 0) drag.velocity = (e.clientX - drag.lastX) / dt;
+		drag.lastX = e.clientX;
+		drag.lastT = e.timeStamp;
+		// with a single photo there's nowhere to go: resist
+		dx = total <= 1 ? mx * 0.25 : mx;
+	}
+
+	function onpointerup(e: PointerEvent) {
+		if (!drag || e.pointerId !== drag.id) return;
+		const { sideways, velocity } = drag;
+		drag = null;
+		if (!sideways) return;
+		const flick = Math.abs(velocity) > 0.45 && Math.abs(dx) > 20;
+		if (total > 1 && (Math.abs(dx) > width * 0.2 || flick)) {
+			go(dx < 0 ? 1 : -1);
+		} else {
+			settle(0);
+		}
 	}
 </script>
 
@@ -140,29 +267,44 @@
 	aria-label="Photo viewer"
 	tabindex="-1"
 	transition:fade={{ duration: 200 }}
-	{ontouchstart}
-	{ontouchend}
 >
 	<div class="top">
 		<span class="count">{index + 1} / {total}</span>
 		<button class="link" onclick={onclose}>Close</button>
 	</div>
 
-	<div class="stage">
-		<button class="nav prev" onclick={() => onstep(-1)} aria-label="Previous photo">←</button>
-		<div class="frame">
-			{#key photo.id}
-				<img
-					src={imageUrl(photo, 'large')}
-					alt={photo.tags.map((t) => t.name).join(', ')}
-					width={photo.width}
-					height={photo.height}
-					style:background-color={photo.color}
-					in:fade={{ duration: 250 }}
-				/>
-			{/key}
+	<div
+		class="stage"
+		class:swipeable={total > 1 && !editing}
+		role="group"
+		aria-roledescription="carousel"
+		aria-label="Photos — swipe or use the arrow keys"
+		{onpointerdown}
+		{onpointermove}
+		{onpointerup}
+		onpointercancel={onpointerup}
+	>
+		<button class="nav prev" onclick={() => go(-1)} aria-label="Previous photo">←</button>
+		<div class="frame" bind:clientWidth={width}>
+			{#each panes as pane (pane.key)}
+				<div
+					class="pane"
+					class:animating
+					style:transform="translate3d(calc({pane.offset} * (100% + {GAP}px) + {dx}px), 0, 0)"
+					aria-hidden={pane.offset !== 0}
+				>
+					<img
+						src={imageUrl(pane.photo, 'large')}
+						alt={pane.offset === 0 ? pane.photo.tags.map((t) => t.name).join(', ') : ''}
+						width={pane.photo.width}
+						height={pane.photo.height}
+						style:background-color={pane.photo.color}
+						draggable="false"
+					/>
+				</div>
+			{/each}
 		</div>
-		<button class="nav next" onclick={() => onstep(1)} aria-label="Next photo">→</button>
+		<button class="nav next" onclick={() => go(1)} aria-label="Next photo">→</button>
 	</div>
 
 	<div class="meta" class:editing>
@@ -242,8 +384,10 @@
 		display: grid;
 		grid-template-rows: auto minmax(0, 1fr) auto;
 		background: var(--bg);
+		overscroll-behavior: contain;
 	}
 	.top {
+		touch-action: none;
 		display: flex;
 		justify-content: space-between;
 		align-items: center;
@@ -258,13 +402,32 @@
 	.stage {
 		position: relative;
 		min-height: 0;
+		/* the viewer handles horizontal swipes itself, and nothing scrolls */
+		touch-action: none;
+		user-select: none;
+		-webkit-user-select: none;
+	}
+	.stage.swipeable {
+		cursor: grab;
+	}
+	.stage.swipeable:active {
+		cursor: grabbing;
 	}
 	.frame {
 		position: absolute;
 		inset: 0 3.5rem;
+		overflow: hidden;
+	}
+	.pane {
+		position: absolute;
+		inset: 0;
+		will-change: transform;
+	}
+	.pane.animating {
+		transition: transform 300ms var(--ease);
 	}
 	/* centred and scaled down to fit, whatever the aspect ratio */
-	.frame img {
+	.pane img {
 		position: absolute;
 		inset: 0;
 		margin: auto;
@@ -274,6 +437,7 @@
 		height: auto;
 	}
 	.nav {
+		z-index: 1;
 		position: absolute;
 		top: 0;
 		bottom: 0;
@@ -298,6 +462,8 @@
 		padding: 1rem var(--pad) 1.25rem;
 		max-height: 45vh;
 		overflow-y: auto;
+		/* long tag lists scroll here without moving the page behind */
+		overscroll-behavior: contain;
 	}
 	.meta.editing {
 		overflow: visible;

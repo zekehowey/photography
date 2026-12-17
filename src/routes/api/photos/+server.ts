@@ -9,6 +9,17 @@ import type { RequestHandler } from './$types';
  * Receives a photo that the browser has already resized into a large and a
  * thumbnail rendition (see #lib/image.ts), stores both in R2 and records it in D1.
  */
+/** Only plain web links are kept as a photo's source. */
+function cleanSourceUrl(value: FormDataEntryValue | null): string | null {
+	if (typeof value !== 'string' || value.length > 2000) return null;
+	try {
+		const url = new URL(value);
+		return url.protocol === 'https:' || url.protocol === 'http:' ? url.href : null;
+	} catch {
+		return null;
+	}
+}
+
 export const POST: RequestHandler = async ({ request, locals }) => {
 	if (!locals.authed) error(401, 'Sign in to upload');
 
@@ -32,7 +43,8 @@ export const POST: RequestHandler = async ({ request, locals }) => {
 		ext: image.ext,
 		palette: image.palette,
 		private: form.get('private') === 'true',
-		version: 0
+		version: 0,
+		sourceUrl: cleanSourceUrl(form.get('source'))
 	};
 	try {
 		await insertPhoto(photo, tags);

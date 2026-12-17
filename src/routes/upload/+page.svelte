@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { onMount } from 'svelte';
 	import { fade } from 'svelte/transition';
 	import { flip } from 'svelte/animate';
 	import { goto } from '$app/navigation';
@@ -19,6 +20,8 @@
 		/** what the list shows: the cropped image once a crop is applied */
 		preview: string;
 		crop: Crop;
+		/** the web page it was collected from (browser extension) */
+		sourceUrl?: string;
 		status: 'waiting' | 'working' | 'done' | 'error';
 		message?: string;
 	}
@@ -34,7 +37,7 @@
 	let pending = $derived(items.filter((i) => i.status !== 'done'));
 	let doneCount = $derived(items.filter((i) => i.status === 'done').length);
 
-	function addFiles(files: Iterable<File>) {
+	function addFiles(files: Iterable<File>, sourceUrl?: string) {
 		for (const file of files) {
 			if (!file.type.startsWith('image/')) continue;
 			const url = URL.createObjectURL(file);
@@ -44,8 +47,44 @@
 				source: url,
 				preview: url,
 				crop: FULL,
+				sourceUrl,
 				status: 'waiting'
 			});
+		}
+	}
+
+	// ---- receiving images from the Lookbook browser extension ----
+	// Its bridge script runs in this tab and talks to the page with postMessage.
+
+	interface ExtensionFile {
+		id: string;
+		file: File;
+		sourceUrl?: string;
+	}
+
+	function onExtensionMessage(e: MessageEvent) {
+		if (e.source !== window || e.origin !== location.origin) return;
+		const data = e.data as { type?: string; files?: ExtensionFile[] } | null;
+		if (data?.type === 'lookbook-extension:hello') {
+			postMessage({ type: 'lookbook-upload:ready' }, location.origin);
+		} else if (data?.type === 'lookbook-extension:import' && Array.isArray(data.files)) {
+			const ids: string[] = [];
+			for (const { id, file, sourceUrl } of data.files) {
+				if (!(file instanceof File)) continue;
+				addFiles([file], typeof sourceUrl === 'string' ? sourceUrl : undefined);
+				ids.push(id);
+			}
+			postMessage({ type: 'lookbook-upload:received', ids }, location.origin);
+		}
+	}
+
+	onMount(() => postMessage({ type: 'lookbook-upload:ready' }, location.origin));
+
+	function sourceHost(url: string) {
+		try {
+			return new URL(url).hostname.replace(/^www\./, '');
+		} catch {
+			return '';
 		}
 	}
 
@@ -80,6 +119,7 @@
 				body.set('palette', JSON.stringify(image.palette));
 				body.set('tags', JSON.stringify(tags));
 				body.set('private', String(makePrivate));
+				if (item.sourceUrl) body.set('source', item.sourceUrl);
 				const res = await fetch('/api/photos', { method: 'POST', body });
 				if (!res.ok) throw new Error(await errorMessage(res));
 				item.status = 'done';
@@ -104,6 +144,7 @@
 		// paste an image copied from anywhere
 		if (e.clipboardData?.files.length) addFiles(e.clipboardData.files);
 	}}
+	onmessage={onExtensionMessage}
 />
 
 <div class="upload">
@@ -146,7 +187,11 @@
 					animate:flip={{ duration: 300 }}
 					transition:fade={{ duration: 200 }}
 				>
-					<img src={item.preview} alt="" />
+					<img
+						src={item.preview}
+						alt=""
+						title={item.sourceUrl ? `From ${sourceHost(item.sourceUrl)}` : undefined}
+					/>
 					{#if item.status === 'waiting' || item.status === 'error'}
 						<button
 							class="crop"

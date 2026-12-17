@@ -33,6 +33,8 @@ export interface Photo {
 	private: boolean;
 	/** goes up each time the images are replaced, to bust browser caches */
 	version: number;
+	/** the web page the photo was collected from, if known */
+	sourceUrl: string | null;
 	width: number;
 	height: number;
 	color: string;

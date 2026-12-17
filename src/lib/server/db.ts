@@ -12,6 +12,7 @@ interface PhotoRow {
 	palette: string | null;
 	private: number;
 	version: number;
+	source_url: string | null;
 }
 
 interface PhotoTagRow {
@@ -57,6 +58,7 @@ export async function listPhotos(includePrivate: boolean): Promise<Photo[]> {
 		palette: parsePalette(row.palette),
 		private: row.private === 1,
 		version: row.version,
+		sourceUrl: row.source_url,
 		tags: byPhoto.get(row.id) ?? []
 	}));
 }
@@ -139,7 +141,7 @@ export async function insertPhoto(
 ): Promise<void> {
 	await env.DB.batch([
 		env.DB.prepare(
-			'INSERT INTO photos (id, width, height, color, ext, created_at, palette, private, version) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0)'
+			'INSERT INTO photos (id, width, height, color, ext, created_at, palette, private, version, source_url) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0, ?)'
 		).bind(
 			photo.id,
 			photo.width,
@@ -148,7 +150,8 @@ export async function insertPhoto(
 			photo.ext,
 			Date.now(),
 			photo.palette ? JSON.stringify(photo.palette) : null,
-			photo.private ? 1 : 0
+			photo.private ? 1 : 0,
+			photo.sourceUrl
 		),
 		...tagStatements(photo.id, tags)
 	]);

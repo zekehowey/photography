@@ -78,9 +78,9 @@ const MINOR_WORDS = new Set([
 
 /**
  * Title-cases a tag for consistent display: "golden hour" → "Golden Hour".
- * Only first letters are raised, so "Nikon FM2" keeps its capitals. Words with
- * a slash ("f/1.8", "u/name") are left as typed, and so are photographer
- * names, which are often handles.
+ * Only first letters are raised, so "Nikon FM2" keeps its capitals. Words
+ * with a capital after the first letter ("iPhone", "McCurry"), words with a
+ * slash ("f/1.8", "u/name") and photographer names are left as typed.
  */
 export function formatTagName(category: string, name: string): string {
 	if (category === 'photographer') return name;
@@ -88,6 +88,8 @@ export function formatTagName(category: string, name: string): string {
 		.split(' ')
 		.map((word, i) => {
 			if (word.includes('/')) return word;
+			// a capital after the first letter means a deliberate spelling: iPhone, McCurry, eBay
+			if (/^.+[A-Z]/.test(word)) return word;
 			if (i > 0 && MINOR_WORDS.has(word.toLowerCase())) return word.toLowerCase();
 			return word.charAt(0).toUpperCase() + word.slice(1);
 		})

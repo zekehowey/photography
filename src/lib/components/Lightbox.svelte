@@ -56,6 +56,14 @@
 		errorMessage = '';
 	});
 
+	function sourceHost(url: string) {
+		try {
+			return new URL(url).hostname.replace(/^www\./, '');
+		} catch {
+			return url;
+		}
+	}
+
 	function startEdit() {
 		draft = photo.tags.map(({ category, name }) => ({ category, name }));
 		draftPrivate = photo.private;
@@ -200,6 +208,11 @@
 					</div>
 				{/each}
 			</dl>
+			{#if photo.sourceUrl}
+				<a class="source" href={photo.sourceUrl} target="_blank" rel="noopener noreferrer">
+					via {sourceHost(photo.sourceUrl)} ↗
+				</a>
+			{/if}
 			{#if authed}
 				<div class="owner">
 					<button class="link" onclick={startEdit}>Edit</button>
@@ -312,6 +325,17 @@
 	}
 	.tag:hover {
 		border-bottom-color: var(--fg);
+	}
+	.source {
+		display: inline-block;
+		margin-top: 0.75rem;
+		font-size: 0.8125rem;
+		color: var(--muted);
+		text-decoration: none;
+		transition: color 150ms;
+	}
+	.source:hover {
+		color: var(--fg);
 	}
 	.owner {
 		display: flex;

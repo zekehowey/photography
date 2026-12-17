@@ -38,7 +38,9 @@ const MIGRATIONS: string[][] = [
 	// 3: photos only signed-in visitors can see
 	[`ALTER TABLE photos ADD COLUMN private INTEGER NOT NULL DEFAULT 0`],
 	// 4: bumped whenever a photo's images are replaced (e.g. re-cropped)
-	[`ALTER TABLE photos ADD COLUMN version INTEGER NOT NULL DEFAULT 0`]
+	[`ALTER TABLE photos ADD COLUMN version INTEGER NOT NULL DEFAULT 0`],
+	// 5: the web page a photo was collected from (via the browser extension)
+	[`ALTER TABLE photos ADD COLUMN source_url TEXT`]
 ];
 
 let ready: Promise<void> | null = null;

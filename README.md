@@ -41,6 +41,11 @@ The app creates its own tables on the first request (see
   for the viewer and a 1000px version for the grid, as WebP (or JPEG on older
   Safari). The original file is not stored. Each photo can be cropped first;
   **Auto-trim border** finds a plain frame or film rebate and removes it.
+- **Browser extension**: the
+  [Lookbook extension](https://github.com/zekehowey/photography_extension)
+  collects images from any site and opens `/upload` with them already in the
+  list. Each photo keeps the page it came from, shown as a "via …" link in the
+  viewer.
 - **Bulk editing**: signed in, choose **Select** in the filter bar, click
   photos (or **Select all** after filtering), then **Edit** to add tags to all
   of them, remove tags from all of them, or make them public or private.

@@ -72,6 +72,9 @@ the production build in the real Workers runtime.
 
 ## Deploy
 
+The site is served at https://photos.howey.dev (set in `cloudflare.config.ts`
+under `domains`).
+
 Deploys are handled by Cloudflare Workers Builds, which is connected to this
 repo: every push to `main` builds and deploys the `lookbook` Worker. Build logs
 are in the Cloudflare dashboard under Workers & Pages → lookbook → Deployments.

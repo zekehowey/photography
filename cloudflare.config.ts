@@ -5,6 +5,8 @@ export default defineConfig({
 		name: 'lookbook',
 		compatibilityDate: '2026-12-01',
 		observability: { enabled: true },
+		// served at photos.howey.dev (and still at lookbook.<account>.workers.dev)
+		domains: ['photos.howey.dev'],
 		env: {
 			// Photo + tag metadata.
 			DB: bindings.d1({ id: 'a6112861-1758-4867-9ecb-443f3e6c822a', name: 'lookbook' }),

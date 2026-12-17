@@ -192,7 +192,7 @@
 	function step(delta: number) {
 		if (!visible.length) return;
 		const next = visible[(openIndex + delta + visible.length) % visible.length];
-		goto(page.url.href, { state: { photo: next.id }, shallow: true, replace: true });
+		return goto(page.url.href, { state: { photo: next.id }, shallow: true, replace: true });
 	}
 
 	function filterFromViewer(key: string) {
@@ -303,6 +303,8 @@
 	{@const photo = openPhoto}
 	<Lightbox
 		{photo}
+		prev={visible[(openIndex - 1 + visible.length) % visible.length]}
+		next={visible[(openIndex + 1) % visible.length]}
 		index={openIndex}
 		total={visible.length}
 		authed={data.authed}

@@ -49,10 +49,31 @@ export async function checkPassword(candidate: string): Promise<boolean> {
 	return diff === 0;
 }
 
+/**
+ * A signed session token: "<expiry>.<hmac>". The same token is used as the
+ * site's session cookie and, for the browser extension, as a bearer token.
+ */
+export async function createToken(): Promise<{ token: string; expires: number }> {
+	const expires = Date.now() + MAX_AGE * 1000;
+	const signature = await crypto.subtle.sign(
+		'HMAC',
+		await signingKey(),
+		encoder.encode(String(expires))
+	);
+	return { token: `${expires}.${toHex(signature)}`, expires };
+}
+
+export async function verifyToken(value: string | null | undefined): Promise<boolean> {
+	if (!passwordConfigured() || !value) return false;
+	const [expires, hex] = value.split('.');
+	const signature = hex ? fromHex(hex) : null;
+	if (!signature || !/^\d+$/.test(expires) || Number(expires) < Date.now()) return false;
+	return crypto.subtle.verify('HMAC', await signingKey(), signature, encoder.encode(expires));
+}
+
 export async function createSession(cookies: Cookies, secure: boolean): Promise<void> {
-	const expires = String(Date.now() + MAX_AGE * 1000);
-	const signature = await crypto.subtle.sign('HMAC', await signingKey(), encoder.encode(expires));
-	cookies.set(SESSION_COOKIE, `${expires}.${toHex(signature)}`, {
+	const { token } = await createToken();
+	cookies.set(SESSION_COOKIE, token, {
 		path: '/',
 		httpOnly: true,
 		sameSite: 'lax',
@@ -61,14 +82,11 @@ export async function createSession(cookies: Cookies, secure: boolean): Promise<
 	});
 }
 
-export async function verifySession(cookies: Cookies): Promise<boolean> {
-	if (!passwordConfigured()) return false;
-	const value = cookies.get(SESSION_COOKIE);
-	if (!value) return false;
-	const [expires, hex] = value.split('.');
-	const signature = hex ? fromHex(hex) : null;
-	if (!signature || !/^\d+$/.test(expires) || Number(expires) < Date.now()) return false;
-	return crypto.subtle.verify('HMAC', await signingKey(), signature, encoder.encode(expires));
+/** Signed in by cookie (the site) or by `Authorization: Bearer` (the extension). */
+export async function verifyRequest(cookies: Cookies, headers: Headers): Promise<boolean> {
+	if (await verifyToken(cookies.get(SESSION_COOKIE))) return true;
+	const auth = headers.get('authorization');
+	return auth?.startsWith('Bearer ') ? verifyToken(auth.slice(7).trim()) : false;
 }
 
 export function clearSession(cookies: Cookies): void {

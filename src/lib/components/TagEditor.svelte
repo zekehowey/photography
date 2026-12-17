@@ -75,6 +75,9 @@
 		addName(category, option.name);
 		drafts[category] = '';
 		highlight = 0;
+		// close the list once a tag is added, so it doesn't cover what's below;
+		// typing (or ↓) opens it again
+		openCategory = null;
 	}
 
 	function remove(tag: TagInput) {
@@ -102,7 +105,10 @@
 		} else if (e.key === 'Enter' || e.key === ',') {
 			e.preventDefault();
 			if (isOpen && options[highlight]) choose(category, options[highlight]);
-			else commitDraft(category);
+			else {
+				commitDraft(category);
+				openCategory = null;
+			}
 		} else if (e.key === 'Escape' && isOpen) {
 			e.stopPropagation(); // don't also close the photo viewer
 			openCategory = null;

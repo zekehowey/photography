@@ -37,6 +37,10 @@ The app creates its own tables on the first request (see
   while signed in. Thresholds and families are in `src/lib/color.ts`.
 - **Sorting**: Color (the default), Newest, Oldest or Shuffle. Tiles glide to their new positions
   whenever the filter or sort changes.
+- **Tagging a batch**: on the upload page the tag editor applies to every
+  photo; tap photos to tag just those. Tags only some photos have show
+  outlined with a count (`Portra 400 2/5`): click to give one to all, × to
+  remove it from all.
 - **Uploading** resizes photos in your browser before upload: a 2560px version
   for the viewer and a 1000px version for the grid, as WebP (or JPEG on older
   Safari). The original file is not stored. Each photo can be cropped first;

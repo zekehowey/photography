@@ -4,10 +4,11 @@
 	import { flip } from 'svelte/animate';
 	import { goto } from '$app/navigation';
 	import Cropper from '#lib/components/Cropper.svelte';
-	import TagEditor from '#lib/components/TagEditor.svelte';
+	import { SvelteSet } from 'svelte/reactivity';
+	import PhotoTagEditor from '#lib/components/PhotoTagEditor.svelte';
 	import Toggle from '#lib/components/Toggle.svelte';
 	import { cropPreview, FULL, isFull, prepareImage, type Crop } from '#lib/image.ts';
-	import { errorMessage, type TagInput } from '#lib/tags.ts';
+	import { errorMessage, slugify, type TagInput } from '#lib/tags.ts';
 	import type { PageProps } from './$types';
 
 	let { data }: PageProps = $props();
@@ -20,6 +21,8 @@
 		/** what the list shows: the cropped image once a crop is applied */
 		preview: string;
 		crop: Crop;
+		/** this photo's own tags */
+		tags: TagInput[];
 		/** the web page it was collected from (browser extension) */
 		sourceUrl?: string;
 		status: 'waiting' | 'working' | 'done' | 'error';
@@ -27,7 +30,39 @@
 	}
 
 	let items: Item[] = $state([]);
-	let tags: TagInput[] = $state([]);
+	// Tags typed before any photos are added; the first photos start with these.
+	let draft = $state({ tags: [] as TagInput[] });
+	// Photos picked to tag on their own. None picked = tagging all of them.
+	const selected = new SvelteSet<string>();
+	let editing = $derived(
+		selected.size
+			? items.filter((i) => selected.has(i.id))
+			: items.length
+				? items.filter((i) => i.status !== 'done')
+				: [draft]
+	);
+
+	const tagKey = (t: TagInput) => `${t.category}:${slugify(t.name)}`;
+
+	/** The tags every photo has: what a newly added photo starts with. */
+	function sharedTags(): TagInput[] {
+		if (!items.length) return draft.tags.map((t) => ({ ...t }));
+		const [first, ...rest] = items;
+		return first.tags
+			.filter((t) => rest.every((i) => i.tags.some((u) => tagKey(u) === tagKey(t))))
+			.map((t) => ({ ...t }));
+	}
+
+	/** How many tags a photo has beyond the ones all photos share (shown on its thumbnail). */
+	function extraTags(item: Item): number {
+		const shared = new Set(sharedTags().map(tagKey));
+		return item.tags.filter((t) => !shared.has(tagKey(t))).length;
+	}
+
+	function toggleSelected(item: Item) {
+		if (selected.has(item.id)) selected.delete(item.id);
+		else selected.add(item.id);
+	}
 	let makePrivate = $state(false);
 	let uploading = $state(false);
 	let dragging = $state(false);
@@ -37,7 +72,15 @@
 	let pending = $derived(items.filter((i) => i.status !== 'done'));
 	let doneCount = $derived(items.filter((i) => i.status === 'done').length);
 
-	function addFiles(files: Iterable<File>, sourceUrl?: string) {
+	function addFiles(files: Iterable<File>, sourceUrl?: string, photographer?: string) {
+		let start = sharedTags();
+		if (photographer) {
+			// its own photographer replaces whoever the other photos share
+			start = [
+				...start.filter((t) => t.category !== 'photographer'),
+				{ category: 'photographer', name: photographer }
+			];
+		}
 		for (const file of files) {
 			if (!file.type.startsWith('image/')) continue;
 			const url = URL.createObjectURL(file);
@@ -47,6 +90,7 @@
 				source: url,
 				preview: url,
 				crop: FULL,
+				tags: start.map((t) => ({ ...t })),
 				sourceUrl,
 				status: 'waiting'
 			});
@@ -60,6 +104,7 @@
 		id: string;
 		file: File;
 		sourceUrl?: string;
+		photographer?: string;
 	}
 
 	function onExtensionMessage(e: MessageEvent) {
@@ -69,9 +114,13 @@
 			postMessage({ type: 'lookbook-upload:ready' }, location.origin);
 		} else if (data?.type === 'lookbook-extension:import' && Array.isArray(data.files)) {
 			const ids: string[] = [];
-			for (const { id, file, sourceUrl } of data.files) {
+			for (const { id, file, sourceUrl, photographer } of data.files) {
 				if (!(file instanceof File)) continue;
-				addFiles([file], typeof sourceUrl === 'string' ? sourceUrl : undefined);
+				addFiles(
+					[file],
+					typeof sourceUrl === 'string' ? sourceUrl : undefined,
+					typeof photographer === 'string' ? photographer : undefined
+				);
 				ids.push(id);
 			}
 			postMessage({ type: 'lookbook-upload:received', ids }, location.origin);
@@ -89,6 +138,7 @@
 	}
 
 	function removeItem(item: Item) {
+		selected.delete(item.id);
 		URL.revokeObjectURL(item.source);
 		if (item.preview !== item.source) URL.revokeObjectURL(item.preview);
 		items = items.filter((i) => i !== item);
@@ -117,7 +167,7 @@
 				body.set('height', String(image.height));
 				body.set('color', image.color);
 				body.set('palette', JSON.stringify(image.palette));
-				body.set('tags', JSON.stringify(tags));
+				body.set('tags', JSON.stringify(item.tags));
 				body.set('private', String(makePrivate));
 				if (item.sourceUrl) body.set('source', item.sourceUrl);
 				const res = await fetch('/api/photos', { method: 'POST', body });
@@ -187,11 +237,23 @@
 					animate:flip={{ duration: 300 }}
 					transition:fade={{ duration: 200 }}
 				>
-					<img
-						src={item.preview}
-						alt=""
+					<button
+						class="choose"
+						class:on={selected.has(item.id)}
+						onclick={() => toggleSelected(item)}
+						disabled={uploading || item.status === 'done'}
+						aria-pressed={selected.has(item.id)}
+						aria-label={selected.has(item.id)
+							? 'Stop tagging this photo on its own'
+							: 'Tag this photo on its own'}
 						title={item.sourceUrl ? `From ${sourceHost(item.sourceUrl)}` : undefined}
-					/>
+					>
+						<img src={item.preview} alt="" />
+						{#if selected.has(item.id)}<span class="check" aria-hidden="true">✓</span>{/if}
+						{#if extraTags(item)}
+							<span class="extra" title="Tags only some photos have">+{extraTags(item)}</span>
+						{/if}
+					</button>
 					{#if item.status === 'waiting' || item.status === 'error'}
 						<button
 							class="crop"
@@ -226,11 +288,27 @@
 	{/if}
 
 	<section>
-		<h2 class="label">Tags for {items.length === 1 ? 'this photo' : 'these photos'}</h2>
-		<TagEditor bind:tags suggestions={data.tags} />
+		<div class="tags-heading">
+			<h2 class="label">
+				{#if selected.size}
+					Tags for {selected.size} selected {selected.size === 1 ? 'photo' : 'photos'}
+				{:else if items.length > 1}
+					Tags for all {items.length} photos
+				{:else}
+					Tags for {items.length === 1 ? 'this photo' : 'these photos'}
+				{/if}
+			</h2>
+			{#if selected.size}
+				<button class="link" onclick={() => selected.clear()}>All photos</button>
+			{/if}
+		</div>
+		<PhotoTagEditor photos={editing} suggestions={data.tags} />
 		<p class="hint muted">
-			Start typing to pick an existing tag, or press Enter to add a new one. You can change tags per
-			photo later.
+			{#if items.length > 1 && !selected.size}
+				Tags here go on every photo. Tap photos to tag just those; outlined tags are on only some.
+			{:else}
+				Start typing to pick an existing tag, or press Enter to add a new one.
+			{/if}
 		</p>
 	</section>
 
@@ -301,6 +379,56 @@
 		aspect-ratio: 1;
 		background: var(--hover);
 		overflow: hidden;
+	}
+	.choose {
+		display: block;
+		width: 100%;
+		height: 100%;
+		padding: 0;
+		border: 0;
+		background: none;
+		cursor: pointer;
+	}
+	.choose:disabled {
+		cursor: default;
+	}
+	.choose.on::after {
+		content: '';
+		position: absolute;
+		inset: 0;
+		box-shadow: inset 0 0 0 3px var(--fg);
+		pointer-events: none;
+	}
+	.check {
+		position: absolute;
+		top: 0.375rem;
+		left: 0.375rem;
+		display: grid;
+		place-items: center;
+		width: 1.25rem;
+		height: 1.25rem;
+		font-size: 0.75rem;
+		color: var(--bg);
+		background: var(--fg);
+	}
+	.extra {
+		position: absolute;
+		right: 0;
+		bottom: 0;
+		padding: 0.2rem 0.4rem;
+		font-size: 0.6875rem;
+		background: var(--bg);
+		font-variant-numeric: tabular-nums;
+	}
+	.tags-heading {
+		display: flex;
+		align-items: baseline;
+		justify-content: space-between;
+		gap: 1rem;
+		margin-bottom: 0.75rem;
+	}
+	.tags-heading h2 {
+		margin: 0;
 	}
 	li img {
 		width: 100%;

@@ -1,7 +1,7 @@
 import { env } from 'cloudflare:workers';
 import { error, json } from '@sveltejs/kit';
 import { cleanTags } from '#lib/tags.ts';
-import { insertPhoto } from '#lib/server/db.ts';
+import { insertPhoto, listPhotos } from '#lib/server/db.ts';
 import { readImageUpload, storeImages } from '#lib/server/upload.ts';
 import type { RequestHandler } from './$types';
 
@@ -19,6 +19,15 @@ function cleanSourceUrl(value: FormDataEntryValue | null): string | null {
 		return null;
 	}
 }
+
+/**
+ * Every photo visitors can see (private ones too when signed in), newest first.
+ * Used by the Room app (room.howey.dev) to fill its picture library.
+ */
+export const GET: RequestHandler = async ({ locals, setHeaders }) => {
+	setHeaders({ 'cache-control': locals.authed ? 'private, no-store' : 'public, max-age=60' });
+	return json({ photos: await listPhotos(locals.authed) });
+};
 
 export const POST: RequestHandler = async ({ request, locals }) => {
 	if (!locals.authed) error(401, 'Sign in to upload');
